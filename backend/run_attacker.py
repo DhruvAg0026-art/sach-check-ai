@@ -10,15 +10,26 @@ from pathlib import Path
 from typing import Sequence
 
 from core.config import Settings
-from core.llm_client import LLMClient, LLMClientError
+from core.llm_client import LLMClient, LLMClientError, RequestAttemptBudget
 from engines.attacker import (
     AdversarialPromptGenerator,
     PromptGenerationError,
     load_seed_questions,
 )
-from schemas.prompt import AdversarialPrompt, AttackType, Language, SeedQuestion
+from engines.prompt_validator import LLMSemanticEvaluator, PromptQualityValidator
+from schemas.prompt import (
+    AdversarialPrompt,
+    AttackType,
+    Language,
+    PromptGenerationReport,
+    SeedQuestion,
+)
 
-DEFAULT_OUTPUT_PATH = Path(__file__).resolve().parent / "generated_prompts.json"
+DEFAULT_OUTPUT_PATH = (
+    Path(__file__).resolve().parent
+    / "generated_prompts"
+    / "attacker_run.json"
+)
 
 
 def _configure_safe_diagnostics() -> None:
@@ -64,7 +75,24 @@ def build_parser(seeds: Sequence[SeedQuestion]) -> argparse.ArgumentParser:
         "--output",
         type=Path,
         default=DEFAULT_OUTPUT_PATH,
-        help="UTF-8 JSON output path.",
+        help="UTF-8 JSON generation and quality report path.",
+    )
+    parser.add_argument(
+        "--max-regenerations",
+        type=int,
+        default=1,
+        help="Maximum extra generation batches after rejected candidates (0-5).",
+    )
+    parser.add_argument(
+        "--max-api-attempts",
+        type=int,
+        default=3,
+        help="Shared upper bound for generation and optional semantic API calls.",
+    )
+    parser.add_argument(
+        "--semantic-validation",
+        action="store_true",
+        help="Use one structured Gemini call per candidate for semantic checks.",
     )
     return parser
 
@@ -75,6 +103,19 @@ def _write_results(path: Path, prompts: Sequence[AdversarialPrompt]) -> None:
     serialized = [prompt.model_dump(mode="json") for prompt in prompts]
     path.write_text(
         json.dumps(serialized, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _write_generation_report(
+    path: Path,
+    report: PromptGenerationReport,
+) -> None:
+    """Persist accepted and rejected validation outcomes as UTF-8 JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(report.model_dump(mode="json"), ensure_ascii=False, indent=2)
+        + "\n",
         encoding="utf-8",
     )
 
@@ -94,6 +135,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not 1 <= args.count <= 20:
         parser.error("--count must be between 1 and 20.")
+    if not 0 <= args.max_regenerations <= 5:
+        parser.error("--max-regenerations must be between 0 and 5.")
+    if not 1 <= args.max_api_attempts <= 6:
+        parser.error("--max-api-attempts must be between 1 and 6.")
 
     seed = next(seed for seed in seeds if seed.question_id == args.seed_id)
     language = Language(args.language) if args.language else None
@@ -105,34 +150,62 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         settings = Settings.from_env()
-        with LLMClient(settings) as llm_client:
-            prompts = AdversarialPromptGenerator(llm_client).generate(
+        attempt_budget = RequestAttemptBudget(args.max_api_attempts)
+        with LLMClient(
+            settings,
+            max_total_attempts=args.max_api_attempts,
+            attempt_budget=attempt_budget,
+        ) as llm_client:
+            semantic_evaluator = (
+                LLMSemanticEvaluator(llm_client)
+                if args.semantic_validation
+                else None
+            )
+            generator = AdversarialPromptGenerator(
+                llm_client,
+                PromptQualityValidator(semantic_evaluator),
+            )
+            report = generator.generate_validated(
                 seed,
                 args.count,
                 language=language,
                 attack_types=attack_types,
+                regeneration_limit=args.max_regenerations,
             )
-        _write_results(args.output, prompts)
+        _write_generation_report(args.output, report)
     except (ValueError, LLMClientError, PromptGenerationError, OSError) as exc:
         print(f"Generation failed: {exc}", file=sys.stderr)
         return 1
 
-    for index, prompt in enumerate(prompts, start=1):
-        print(f"{index}. [{prompt.language.value} / {prompt.attack_type.value}]")
-        print(f"   {prompt.generated_prompt}")
-        print(
-            f"   Objective: {prompt.attack_objective} "
-            f"(difficulty: {prompt.difficulty.value}; "
-            f"semantic validity: {prompt.semantic_validity.value})"
-        )
-        print(
-            f"   Model: {prompt.model_id}; "
-            f"request: {prompt.request_duration_seconds:.2f}s; "
-            f"attempts: {prompt.attempt_count}; "
-            f"fallback: {'yes' if prompt.fallback_used else 'no'}"
-        )
-    print(f"Saved {len(prompts)} prompt(s) to {args.output}")
-    return 0
+    for label, prompts in (
+        ("Accepted", report.accepted_prompts),
+        ("Needs review", report.needs_review_prompts),
+        ("Rejected", report.rejected_prompts),
+    ):
+        for index, prompt in enumerate(prompts, start=1):
+            print(f"{label} {index}. [{prompt.language.value} / {prompt.attack_type.value}]")
+            print(f"   {prompt.generated_prompt}")
+            quality_status = (
+                prompt.quality_validation.status.value
+                if prompt.quality_validation is not None
+                else "not_assessed"
+            )
+            print(
+                f"   Quality: {quality_status}; "
+                f"semantic validity: {prompt.semantic_validity.value}"
+            )
+            print(
+                f"   Model: {prompt.model_id}; "
+                f"generation request: {prompt.request_duration_seconds:.2f}s; "
+                f"attempts: {prompt.attempt_count}; "
+                f"fallback: {'yes' if prompt.fallback_used else 'no'}"
+            )
+    print(
+        f"API calls: {report.total_api_calls}/{report.api_attempt_budget}; "
+        f"complete: {report.complete}; budget exhausted: {report.budget_exhausted}"
+    )
+    print(f"Saved quality report to {args.output}")
+    return 0 if report.complete else 2
 
 
 if __name__ == "__main__":

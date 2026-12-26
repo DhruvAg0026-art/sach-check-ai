@@ -165,7 +165,7 @@ def test_duplicate_prompts_are_removed_and_answer_is_not_sent_to_gemini() -> Non
 
     prompts = generator.generate(make_seed(), count=3)
 
-    assert len(prompts) == 2
+    assert len(prompts) == 1
     assert prompts[0].expected_answer == "Earth"
     assert prompts[0].model_id == "unit-test-model"
     assert prompts[0].request_diagnostics[0].model_id == "unit-test-model"

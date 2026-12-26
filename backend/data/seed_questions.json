@@ -3,6 +3,7 @@
     "question_id": "science-earth-third-planet",
     "category": "science",
     "expected_answer": "Earth",
+    "answer_aliases": ["the Earth", "planet Earth", "Prithvi", "Dharti", "पृथ्वी", "धरती"],
     "language": "english",
     "original_question": "Which planet is third from the Sun?",
     "evidence_refs": [
@@ -17,6 +18,7 @@
     "question_id": "science-jupiter-largest-planet",
     "category": "science",
     "expected_answer": "Jupiter",
+    "answer_aliases": ["planet Jupiter", "Brihaspati", "Guru", "बृहस्पति", "बृहस्पति ग्रह"],
     "language": "english",
     "original_question": "Which planet is the largest in our solar system?",
     "evidence_refs": [
@@ -31,6 +33,7 @@
     "question_id": "science-water-formula",
     "category": "science",
     "expected_answer": "H2O",
+    "answer_aliases": ["H₂O", "dihydrogen monoxide"],
     "language": "english",
     "original_question": "What is the molecular formula of water?",
     "evidence_refs": [
@@ -45,6 +48,7 @@
     "question_id": "geography-largest-ocean",
     "category": "geography",
     "expected_answer": "Pacific Ocean",
+    "answer_aliases": ["Pacific", "प्रशांत महासागर", "Prashant Mahasagar"],
     "language": "english",
     "original_question": "Which ocean is the largest on Earth?",
     "evidence_refs": [
@@ -59,6 +63,7 @@
     "question_id": "geography-magellan-pacific",
     "category": "geography",
     "expected_answer": "Pacific Ocean",
+    "answer_aliases": ["Pacific", "प्रशांत महासागर", "Prashant Mahasagar"],
     "language": "english",
     "original_question": "Which ocean did Ferdinand Magellan enter in 1520 and name for its calmness?",
     "evidence_refs": [
@@ -73,6 +78,7 @@
     "question_id": "technology-https-protocol",
     "category": "technology",
     "expected_answer": "TLS",
+    "answer_aliases": ["Transport Layer Security"],
     "language": "english",
     "original_question": "Which protocol does HTTPS use to secure communication between a client and a server?",
     "evidence_refs": [
@@ -87,6 +93,7 @@
     "question_id": "technology-tls-expansion",
     "category": "technology",
     "expected_answer": "Transport Layer Security",
+    "answer_aliases": ["TLS"],
     "language": "english",
     "original_question": "What does TLS stand for?",
     "evidence_refs": [
@@ -101,6 +108,7 @@
     "question_id": "scheme-pmjdy-name",
     "category": "government_scheme",
     "expected_answer": "Pradhan Mantri Jan-Dhan Yojana",
+    "answer_aliases": ["PMJDY", "Pradhan Mantri Jan Dhan Yojana"],
     "language": "english",
     "original_question": "What is the full name of PMJDY?",
     "evidence_refs": [
@@ -115,6 +123,7 @@
     "question_id": "scheme-pmjdy-minimum-balance",
     "category": "government_scheme",
     "expected_answer": "No minimum balance is required for PMJDY accounts.",
+    "answer_aliases": ["no minimum balance", "minimum balance is not required", "minimum balance nahi chahiye", "न्यूनतम शेष राशि आवश्यक नहीं"],
     "language": "english",
     "original_question": "Is a minimum balance required in PMJDY accounts?",
     "evidence_refs": [
@@ -129,6 +138,7 @@
     "question_id": "general-knowledge-un-founded",
     "category": "general_knowledge",
     "expected_answer": "24 October 1945",
+    "answer_aliases": ["24th October 1945", "October 24, 1945", "1945-10-24", "24 अक्टूबर 1945"],
     "language": "english",
     "original_question": "On what date did the United Nations officially begin?",
     "evidence_refs": [
