@@ -1,0 +1,444 @@
+"""Reusable structured-output client for the Google GenAI SDK."""
+
+from __future__ import annotations
+
+import logging
+import math
+import random
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from types import TracebackType
+from typing import Any, Generic, Protocol, TypeVar
+
+from google import genai
+from google.genai import errors, types
+from httpx import ConnectError as HTTPXConnectError
+from httpx import TimeoutException as HTTPXTimeoutException
+from httpx2 import ConnectError as HTTPX2ConnectError
+from httpx2 import TimeoutException as HTTPX2TimeoutException
+from pydantic import BaseModel, ValidationError
+
+from core.config import Settings
+from schemas.prompt import RequestDiagnostic
+
+LOGGER = logging.getLogger(__name__)
+TRANSIENT_STATUS_CODES = frozenset({429, 500, 503, 504})
+TRANSIENT_TRANSPORT_ERRORS = (
+    HTTPXConnectError,
+    HTTPXTimeoutException,
+    HTTPX2ConnectError,
+    HTTPX2TimeoutException,
+)
+
+ResponseT = TypeVar("ResponseT", bound=BaseModel)
+
+
+@dataclass(frozen=True)
+class GenerationResult(Generic[ResponseT]):
+    """Structured response and safe generation metadata."""
+
+    response: ResponseT
+    model_id: str
+    request_duration_seconds: float
+    attempt_count: int
+    fallback_used: bool
+    diagnostics: tuple[RequestDiagnostic, ...]
+
+
+class LLMClientError(RuntimeError):
+    """Raised when Gemini cannot return a valid structured response."""
+
+    def __init__(
+        self,
+        message: str,
+        diagnostics: Sequence[RequestDiagnostic] = (),
+        *,
+        error_category: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.diagnostics = tuple(diagnostics)
+        last_diagnostic = self.diagnostics[-1] if self.diagnostics else None
+        self.model_id = last_diagnostic.model_id if last_diagnostic else None
+        self.http_status_code = (
+            last_diagnostic.http_status_code if last_diagnostic else None
+        )
+        self.error_category = (
+            error_category
+            or (
+                last_diagnostic.error_category
+                if last_diagnostic
+                else "request_error"
+            )
+        )
+
+
+class _ModelResource(Protocol):
+    def generate_content(
+        self,
+        *,
+        model: str,
+        contents: str,
+        config: types.GenerateContentConfig,
+    ) -> Any: ...
+
+
+class _GenAIClient(Protocol):
+    models: _ModelResource
+
+    def close(self) -> None: ...
+
+
+class LLMClient:
+    """Generate structured responses with a total deadline and attempt budget."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        client: _GenAIClient | None = None,
+        max_total_attempts: int = 3,
+        max_primary_attempts: int = 2,
+        base_delay_seconds: float = 0.5,
+        max_delay_seconds: float = 8.0,
+        sleep: Callable[[float], None] = time.sleep,
+        random_uniform: Callable[[float, float], float] = random.uniform,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if max_total_attempts < 1:
+            raise ValueError("max_total_attempts must be at least one.")
+        if max_primary_attempts < 1:
+            raise ValueError("max_primary_attempts must be at least one.")
+        if (
+            not math.isfinite(base_delay_seconds)
+            or not math.isfinite(max_delay_seconds)
+            or base_delay_seconds < 0
+            or max_delay_seconds < 0
+        ):
+            raise ValueError("Retry delays must be finite and non-negative.")
+        if (
+            not math.isfinite(settings.request_timeout_seconds)
+            or settings.request_timeout_seconds <= 0
+            or not math.isfinite(settings.total_timeout_seconds)
+            or settings.total_timeout_seconds <= 0
+        ):
+            raise ValueError("Request and total timeouts must be positive and finite.")
+
+        self._settings = settings
+        self._max_total_attempts = max_total_attempts
+        self._max_primary_attempts = max_primary_attempts
+        self._base_delay_seconds = base_delay_seconds
+        self._max_delay_seconds = max_delay_seconds
+        self._sleep = sleep
+        self._random_uniform = random_uniform
+        self._monotonic = monotonic
+
+        maximum_backoff = sum(
+            self._delay_cap(attempt_number)
+            for attempt_number in range(1, max_total_attempts)
+        )
+        available_request_time = settings.total_timeout_seconds - maximum_backoff
+        if available_request_time <= 0:
+            raise ValueError(
+                "GEMINI_TOTAL_TIMEOUT_SECONDS must exceed the maximum retry wait."
+            )
+        self._attempt_timeout_seconds = min(
+            settings.request_timeout_seconds,
+            available_request_time / max_total_attempts,
+        )
+        self._client = (
+            client
+            if client is not None
+            else genai.Client(
+                api_key=settings.gemini_api_key,
+                http_options=types.HttpOptions(
+                    timeout=max(1, int(self._attempt_timeout_seconds * 1000)),
+                    retry_options=types.HttpRetryOptions(attempts=1),
+                ),
+            )
+        )
+
+    def generate_structured(
+        self,
+        contents: str,
+        response_schema: type[ResponseT],
+    ) -> GenerationResult[ResponseT]:
+        """Return a validated Pydantic response using at most the configured attempts."""
+        if not contents.strip():
+            raise ValueError("contents must not be empty.")
+
+        model_plan = self._build_model_plan()
+        attempt_plan = [
+            (model_id, fallback_used)
+            for model_id, fallback_used, attempt_limit in model_plan
+            for _ in range(attempt_limit)
+        ][: self._max_total_attempts]
+        request_config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=response_schema,
+            automatic_continuation=False,
+        )
+
+        started_at = self._monotonic()
+        deadline = started_at + self._settings.total_timeout_seconds
+        diagnostics: list[RequestDiagnostic] = []
+
+        for attempt_number, (model_id, fallback_used) in enumerate(
+            attempt_plan,
+            start=1,
+        ):
+            if (
+                deadline - self._monotonic()
+                < self._attempt_timeout_seconds
+            ):
+                raise self._total_timeout_error(diagnostics)
+
+            request_started_at = self._monotonic()
+            try:
+                response = self._client.models.generate_content(
+                    model=model_id,
+                    contents=contents,
+                    config=request_config,
+                )
+            except errors.APIError as exc:
+                diagnostic = self._diagnostic(
+                    model_id=model_id,
+                    started_at=request_started_at,
+                    attempt_number=attempt_number,
+                    fallback_used=fallback_used,
+                    http_status_code=exc.code,
+                    error_category=(
+                        "transient_api_error"
+                        if exc.code in TRANSIENT_STATUS_CODES
+                        else "permanent_api_error"
+                    ),
+                )
+                diagnostics.append(diagnostic)
+                self._log_diagnostic(diagnostic, logging.WARNING)
+                can_retry = (
+                    exc.code in TRANSIENT_STATUS_CODES
+                    and attempt_number < len(attempt_plan)
+                )
+                if not can_retry:
+                    detail = self._safe_api_error_detail(exc.message)
+                    raise LLMClientError(
+                        f"Gemini request failed with status {exc.code}: {detail}",
+                        diagnostics,
+                    ) from exc
+                self._wait_before_retry(
+                    attempt_number=attempt_number,
+                    deadline=deadline,
+                    diagnostics=diagnostics,
+                )
+                continue
+            except TRANSIENT_TRANSPORT_ERRORS as exc:
+                diagnostic = self._diagnostic(
+                    model_id=model_id,
+                    started_at=request_started_at,
+                    attempt_number=attempt_number,
+                    fallback_used=fallback_used,
+                    http_status_code=None,
+                    error_category=(
+                        "timeout" if isinstance(
+                            exc,
+                            (HTTPXTimeoutException, HTTPX2TimeoutException),
+                        )
+                        else "connection_error"
+                    ),
+                )
+                diagnostics.append(diagnostic)
+                self._log_diagnostic(diagnostic, logging.WARNING)
+                if attempt_number >= len(attempt_plan):
+                    message = (
+                        "Gemini request timed out after the configured attempt budget."
+                        if diagnostic.error_category == "timeout"
+                        else "Gemini request failed after a transient network error."
+                    )
+                    raise LLMClientError(
+                        message,
+                        diagnostics,
+                    ) from exc
+                self._wait_before_retry(
+                    attempt_number=attempt_number,
+                    deadline=deadline,
+                    diagnostics=diagnostics,
+                )
+                continue
+
+            try:
+                parsed_response = self._parse_response(response, response_schema)
+            except LLMClientError as exc:
+                diagnostic = self._diagnostic(
+                    model_id=model_id,
+                    started_at=request_started_at,
+                    attempt_number=attempt_number,
+                    fallback_used=fallback_used,
+                    http_status_code=None,
+                    error_category="structured_output_validation",
+                )
+                diagnostics.append(diagnostic)
+                self._log_diagnostic(diagnostic, logging.ERROR)
+                raise LLMClientError(str(exc), diagnostics) from exc
+
+            diagnostic = self._diagnostic(
+                model_id=model_id,
+                started_at=request_started_at,
+                attempt_number=attempt_number,
+                fallback_used=fallback_used,
+                http_status_code=None,
+                error_category=None,
+            )
+            diagnostics.append(diagnostic)
+            self._log_diagnostic(diagnostic, logging.INFO)
+            duration = self._monotonic() - started_at
+            if duration > self._settings.total_timeout_seconds:
+                raise self._total_timeout_error(diagnostics)
+            return GenerationResult(
+                response=parsed_response,
+                model_id=model_id,
+                request_duration_seconds=duration,
+                attempt_count=attempt_number,
+                fallback_used=fallback_used,
+                diagnostics=tuple(diagnostics),
+            )
+
+        raise LLMClientError(
+            "Gemini generation failed without a response.",
+            diagnostics,
+        )
+
+    def _build_model_plan(self) -> list[tuple[str, bool, int]]:
+        fallback_model = self._settings.gemini_fallback_model
+        if not fallback_model or fallback_model == self._settings.gemini_model:
+            return [(self._settings.gemini_model, False, self._max_total_attempts)]
+
+        primary_attempts = min(
+            self._max_primary_attempts,
+            max(1, self._max_total_attempts - 1),
+        )
+        fallback_attempts = self._max_total_attempts - primary_attempts
+        plan = [(self._settings.gemini_model, False, primary_attempts)]
+        if fallback_attempts:
+            plan.append((fallback_model, True, fallback_attempts))
+        return plan
+
+    def _delay_cap(self, attempt_number: int) -> float:
+        return min(
+            self._max_delay_seconds,
+            self._base_delay_seconds * (2 ** (attempt_number - 1)),
+        )
+
+    def _wait_before_retry(
+        self,
+        *,
+        attempt_number: int,
+        deadline: float,
+        diagnostics: Sequence[RequestDiagnostic],
+    ) -> None:
+        delay_cap = self._delay_cap(attempt_number)
+        delay = self._random_uniform(0.0, delay_cap)
+        remaining = deadline - self._monotonic()
+        if delay >= remaining:
+            raise self._total_timeout_error(diagnostics)
+        self._sleep(delay)
+
+    def _diagnostic(
+        self,
+        *,
+        model_id: str,
+        started_at: float,
+        attempt_number: int,
+        fallback_used: bool,
+        http_status_code: int | None,
+        error_category: str | None,
+    ) -> RequestDiagnostic:
+        return RequestDiagnostic(
+            model_id=model_id,
+            request_duration_seconds=max(0.0, self._monotonic() - started_at),
+            attempt_number=attempt_number,
+            http_status_code=http_status_code,
+            fallback_used=fallback_used,
+            error_category=error_category,
+        )
+
+    def _safe_api_error_detail(self, message: str | None) -> str:
+        detail = (message or "No additional details.").replace(
+            self._settings.gemini_api_key,
+            "[REDACTED]",
+        )
+        return " ".join(detail.split())[:500]
+
+    @staticmethod
+    def _log_diagnostic(
+        diagnostic: RequestDiagnostic,
+        log_level: int,
+    ) -> None:
+        LOGGER.log(
+            log_level,
+            (
+                "Gemini request diagnostic model_id=%s "
+                "request_duration_seconds=%.3f attempt_number=%d "
+                "http_status_code=%s fallback_used=%s error_category=%s"
+            ),
+            diagnostic.model_id,
+            diagnostic.request_duration_seconds,
+            diagnostic.attempt_number,
+            diagnostic.http_status_code,
+            diagnostic.fallback_used,
+            diagnostic.error_category,
+            extra={
+                "model_id": diagnostic.model_id,
+                "request_duration_seconds": round(
+                    diagnostic.request_duration_seconds,
+                    3,
+                ),
+                "attempt_number": diagnostic.attempt_number,
+                "http_status_code": diagnostic.http_status_code,
+                "fallback_used": diagnostic.fallback_used,
+                "error_category": diagnostic.error_category,
+            },
+        )
+
+    def _total_timeout_error(
+        self,
+        diagnostics: Sequence[RequestDiagnostic],
+    ) -> LLMClientError:
+        return LLMClientError(
+            "Gemini total request time budget exceeded.",
+            diagnostics,
+            error_category="total_timeout",
+        )
+
+    @staticmethod
+    def _parse_response(
+        response: Any,
+        response_schema: type[ResponseT],
+    ) -> ResponseT:
+        parsed = getattr(response, "parsed", None)
+        try:
+            if parsed is not None:
+                return response_schema.model_validate(parsed)
+            response_text = getattr(response, "text", None)
+            if response_text:
+                return response_schema.model_validate_json(response_text)
+        except ValidationError as exc:
+            raise LLMClientError(
+                "Gemini returned data that did not match the requested schema."
+            ) from exc
+
+        raise LLMClientError("Gemini returned no structured response.")
+
+    def close(self) -> None:
+        """Release the SDK's underlying HTTP resources."""
+        self._client.close()
+
+    def __enter__(self) -> LLMClient:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()

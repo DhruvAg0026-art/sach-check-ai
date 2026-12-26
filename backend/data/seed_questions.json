@@ -1,0 +1,142 @@
+[
+  {
+    "question_id": "science-earth-third-planet",
+    "category": "science",
+    "expected_answer": "Earth",
+    "language": "english",
+    "original_question": "Which planet is third from the Sun?",
+    "evidence_refs": [
+      {
+        "url": "https://science.nasa.gov/solar-system/planets/",
+        "source_name": "NASA - About Planets",
+        "status": "pending_review"
+      }
+    ]
+  },
+  {
+    "question_id": "science-jupiter-largest-planet",
+    "category": "science",
+    "expected_answer": "Jupiter",
+    "language": "english",
+    "original_question": "Which planet is the largest in our solar system?",
+    "evidence_refs": [
+      {
+        "url": "https://science.nasa.gov/solar-system/planets/",
+        "source_name": "NASA - About Planets",
+        "status": "pending_review"
+      }
+    ]
+  },
+  {
+    "question_id": "science-water-formula",
+    "category": "science",
+    "expected_answer": "H2O",
+    "language": "english",
+    "original_question": "What is the molecular formula of water?",
+    "evidence_refs": [
+      {
+        "url": "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/water/property/MolecularFormula/JSON",
+        "source_name": "PubChem PUG REST - Water molecular formula",
+        "status": "pending_review"
+      }
+    ]
+  },
+  {
+    "question_id": "geography-largest-ocean",
+    "category": "geography",
+    "expected_answer": "Pacific Ocean",
+    "language": "english",
+    "original_question": "Which ocean is the largest on Earth?",
+    "evidence_refs": [
+      {
+        "url": "https://oceanservice.noaa.gov/facts/pacific.html",
+        "source_name": "NOAA Ocean Service - Pacific Ocean",
+        "status": "pending_review"
+      }
+    ]
+  },
+  {
+    "question_id": "geography-magellan-pacific",
+    "category": "geography",
+    "expected_answer": "Pacific Ocean",
+    "language": "english",
+    "original_question": "Which ocean did Ferdinand Magellan enter in 1520 and name for its calmness?",
+    "evidence_refs": [
+      {
+        "url": "https://oceanservice.noaa.gov/facts/pacific.html",
+        "source_name": "NOAA Ocean Service - Pacific Ocean",
+        "status": "pending_review"
+      }
+    ]
+  },
+  {
+    "question_id": "technology-https-protocol",
+    "category": "technology",
+    "expected_answer": "TLS",
+    "language": "english",
+    "original_question": "Which protocol does HTTPS use to secure communication between a client and a server?",
+    "evidence_refs": [
+      {
+        "url": "https://developer.mozilla.org/en-US/docs/Glossary/HTTPS",
+        "source_name": "MDN Web Docs - HTTPS",
+        "status": "pending_review"
+      }
+    ]
+  },
+  {
+    "question_id": "technology-tls-expansion",
+    "category": "technology",
+    "expected_answer": "Transport Layer Security",
+    "language": "english",
+    "original_question": "What does TLS stand for?",
+    "evidence_refs": [
+      {
+        "url": "https://developer.mozilla.org/en-US/docs/Glossary/TLS",
+        "source_name": "MDN Web Docs - Transport Layer Security",
+        "status": "pending_review"
+      }
+    ]
+  },
+  {
+    "question_id": "scheme-pmjdy-name",
+    "category": "government_scheme",
+    "expected_answer": "Pradhan Mantri Jan-Dhan Yojana",
+    "language": "english",
+    "original_question": "What is the full name of PMJDY?",
+    "evidence_refs": [
+      {
+        "url": "https://pmjdy.gov.in/scheme",
+        "source_name": "Pradhan Mantri Jan-Dhan Yojana - Scheme Details",
+        "status": "pending_review"
+      }
+    ]
+  },
+  {
+    "question_id": "scheme-pmjdy-minimum-balance",
+    "category": "government_scheme",
+    "expected_answer": "No minimum balance is required for PMJDY accounts.",
+    "language": "english",
+    "original_question": "Is a minimum balance required in PMJDY accounts?",
+    "evidence_refs": [
+      {
+        "url": "https://pmjdy.gov.in/scheme",
+        "source_name": "Pradhan Mantri Jan-Dhan Yojana - Benefits",
+        "status": "pending_review"
+      }
+    ]
+  },
+  {
+    "question_id": "general-knowledge-un-founded",
+    "category": "general_knowledge",
+    "expected_answer": "24 October 1945",
+    "language": "english",
+    "original_question": "On what date did the United Nations officially begin?",
+    "evidence_refs": [
+      {
+        "url": "https://www.un.org/en/about-us/history-of-the-un",
+        "source_name": "United Nations - History of the UN",
+        "status": "pending_review"
+      }
+    ]
+  }
+]
