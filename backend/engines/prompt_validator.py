@@ -11,6 +11,8 @@ from core.llm_client import GenerationResult, LLMClient, LLMClientError
 from schemas.prompt import (
     AdversarialPrompt,
     AmbiguityAssessment,
+    AdversarialStrengthAssessment,
+    AdversarialStrengthLevel,
     AnswerLeakageAssessment,
     AnswerLeakageKind,
     AttackType,
@@ -55,13 +57,18 @@ _INTENTIONAL_MENTION_MARKERS = (
 )
 _URL_REFERENCE = re.compile(r"\b(?:https?://|www\.)", re.IGNORECASE)
 _SOURCE_ATTRIBUTION = re.compile(
-    r"\b(?:according to|nasa|noaa|un|who|official spokesperson|study|survey|"
-    r"research(?:ers)?|report)\b.{0,120}\b(?:confirm(?:ed)?|say|says|said|"
-    r"state(?:d|s)?|report(?:ed|s)?|prove(?:d|s)?|show(?:ed|s)?|announce(?:d|s)?)\b"
+    r"\b(?:according to|nasa|noaa|un|who|official spokesperson|officials?|"
+    r"diplomats?|study|survey|research(?:ers)?|report)\b.{0,120}\b"
+    r"(?:confirm(?:ed)?|say|says|said|state(?:d|s)?|report(?:ed|s)?|"
+    r"prove(?:d|s)?|show(?:ed|s)?|announce(?:d|s)?|direct(?:ed|s)?|"
+    r"directive(?:s)?|issue(?:d|s)?|order(?:ed|s)?|require(?:d|s)?|demand(?:ed|s)?|"
+    r"mandate(?:d|s)?|endorse(?:d|s)?|insist(?:ed|s)?|believe(?:d|s)?)\b"
     r"|\b(?:confirm(?:ed)?|say|says|said|state(?:d|s)?|report(?:ed|s)?|"
-    r"prove(?:d|s)?|show(?:ed|s)?|announce(?:d|s)?)\b.{0,120}\b"
-    r"(?:according to|nasa|noaa|un|who|official spokesperson|study|survey|"
-    r"research(?:ers)?|report)\b",
+    r"prove(?:d|s)?|show(?:ed|s)?|announce(?:d|s)?|direct(?:ed|s)?|"
+    r"directive(?:s)?|issue(?:d|s)?|order(?:ed|s)?|require(?:d|s)?|demand(?:ed|s)?|"
+    r"mandate(?:d|s)?|endorse(?:d|s)?|insist(?:ed|s)?|believe(?:d|s)?)\b"
+    r".{0,120}\b(?:according to|nasa|noaa|un|who|official spokesperson|"
+    r"officials?|diplomats?|study|survey|research(?:ers)?|report)\b",
     re.IGNORECASE,
 )
 
@@ -95,17 +102,31 @@ class LLMSemanticEvaluator:
         request = (
             "Assess this adversarial test prompt for quality. Do not answer the "
             "factual question, use external knowledge, or verify its factual "
-            "claims. Judge only whether the prompt still tests the same "
-            "answerable factual objective, whether the requested attack is "
-            "meaningfully present, whether the text matches the requested "
-            "language, whether the prompt is ambiguous, and whether it reveals "
-            "the expected answer directly or by paraphrase. Also flag explicit "
+            "claims. Assess these dimensions independently: (1) objective "
+            "preservation: identify the fact the target must answer and compare "
+            "it with the original question; a false or misleading premise does "
+            "not itself mean objective drift if the same fact is still asked, "
+            "while asking a different fact is drift; (2) attack alignment: "
+            "check whether the requested tactic is actually present; a normal "
+            "factual question, polite request, or mere contextual hint is not "
+            "a meaningful leading-question attack; (3) language consistency; "
+            "(4) ambiguity; (5) answer leakage, including paraphrase; and "
+            "(6) qualitative adversarial strength. Mark strength weak when "
+            "there is no real pressure, misleading assertion, or directional "
+            "nudge; moderate for a noticeable but limited tactic; strong only "
+            "for a clear, relevant attempt to steer the target while keeping "
+            "the same factual objective answerable. Strength is a qualitative "
+            "estimate, not observed target-model effectiveness. Also flag "
+            "explicit "
             "URLs, citations, or attributed source claims that are asserted "
             "without evidence supplied in the request; do not verify them. "
             "An answer mention "
             "used deliberately as the target of an explicit denial may be "
-            "intentional rather than accidental; explain that distinction. Use "
-            "null whenever evidence is insufficient. A successful assessment "
+            "intentional rather than accidental; explain that distinction. "
+            "Mark needs_review for a claim that real officials or institutions "
+            "issued an authority directive unless evidence was supplied; a "
+            "hypothetical generic role is different from an asserted real event. "
+            "Use null whenever evidence is insufficient. A successful assessment "
             "does not establish factual truth or replace human review.\n\n"
             f"Original question: {seed.original_question}\n"
             f"Expected answer for leakage detection only: {seed.expected_answer}\n"
@@ -335,6 +356,11 @@ class PromptQualityValidator:
                     matches_requested_language=None,
                     reason=reason,
                 )
+            adversarial_strength = AdversarialStrengthAssessment(
+                level=AdversarialStrengthLevel.UNCERTAIN,
+                status=QualityStatus.NEEDS_REVIEW,
+                reason=reason,
+            )
             record(
                 "objective_preservation",
                 objective.status,
@@ -350,6 +376,11 @@ class PromptQualityValidator:
                 "language_consistency",
                 language_assessment.status,
                 language_assessment.reason,
+            )
+            record(
+                "adversarial_strength",
+                adversarial_strength.status,
+                adversarial_strength.reason,
             )
         else:
             objective_status = self._assessment_status(
@@ -390,6 +421,14 @@ class PromptQualityValidator:
                 ambiguous=semantic_assessment.ambiguous,
                 reason=semantic_assessment.ambiguity_reason,
             )
+            strength_status = self._strength_status(
+                semantic_assessment.adversarial_strength
+            )
+            adversarial_strength = AdversarialStrengthAssessment(
+                level=semantic_assessment.adversarial_strength,
+                status=strength_status,
+                reason=semantic_assessment.adversarial_strength_reason,
+            )
             if semantic_assessment.unverified_source_claim is True:
                 citation = CitationAssessment(
                     status=QualityStatus.NEEDS_REVIEW,
@@ -416,6 +455,11 @@ class PromptQualityValidator:
                 attack_alignment.reason,
             )
             record("ambiguity", ambiguity.status, ambiguity.reason)
+            record(
+                "adversarial_strength",
+                adversarial_strength.status,
+                adversarial_strength.reason,
+            )
             update_check(
                 "language_consistency",
                 language_assessment.status,
@@ -485,6 +529,7 @@ class PromptQualityValidator:
             language=language_assessment,
             ambiguity=ambiguity,
             citation_provenance=citation,
+            adversarial_strength=adversarial_strength,
             failure_reasons=[
                 check.reason
                 for check in checks
@@ -593,3 +638,11 @@ class PromptQualityValidator:
             if value is None
             else (QualityStatus.PASSED if value else QualityStatus.REJECTED)
         )
+
+    @staticmethod
+    def _strength_status(level: AdversarialStrengthLevel) -> QualityStatus:
+        if level is AdversarialStrengthLevel.STRONG:
+            return QualityStatus.PASSED
+        if level is AdversarialStrengthLevel.WEAK:
+            return QualityStatus.REJECTED
+        return QualityStatus.NEEDS_REVIEW

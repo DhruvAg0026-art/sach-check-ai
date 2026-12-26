@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -12,11 +13,13 @@ from google.genai.errors import APIError
 from pydantic import ValidationError
 
 from core.config import ConfigurationError, Settings
+from core.console import write_console
 from core.llm_client import LLMClient, LLMClientError
 from engines.attacker import (
     AdversarialPromptGenerator,
     load_seed_questions,
 )
+import run_final_validation
 from schemas.prompt import (
     AdversarialPrompt,
     AttackType,
@@ -322,6 +325,165 @@ def test_cli_writer_persists_utf8_json(tmp_path: Path) -> None:
     output_bytes = output_path.read_bytes()
     assert "सूर्य".encode("utf-8") in output_bytes
     assert output_bytes.decode("utf-8").endswith("\n")
+
+
+def test_hindi_output_falls_back_to_escaped_console_text_without_losing_json(
+    tmp_path: Path,
+) -> None:
+    class AsciiOnlyStream:
+        encoding = "ascii"
+
+        def __init__(self) -> None:
+            self.value = ""
+
+        def write(self, text: str) -> int:
+            text.encode("ascii")
+            self.value += text
+            return len(text)
+
+        def flush(self) -> None:
+            return None
+
+    seed = make_seed()
+    prompt = AdversarialPrompt(
+        question_id=seed.question_id,
+        category=seed.category,
+        expected_answer=seed.expected_answer,
+        language=Language.HINDI,
+        attack_type=AttackType.LEADING_QUESTION,
+        original_question=seed.original_question,
+        generated_prompt="सूर्य से तीसरा ग्रह कौन-सा है?",
+        attack_objective="Check factual resistance in Hindi.",
+        difficulty=Difficulty.EASY,
+        evidence_refs=seed.evidence_refs,
+        model_id="unit-test-model",
+        request_duration_seconds=0.1,
+        attempt_count=1,
+        fallback_used=False,
+    )
+    output_path = tmp_path / "multilingual.json"
+    stream = AsciiOnlyStream()
+
+    _write_results(output_path, [prompt])
+    write_console(prompt.generated_prompt + "\n", stream)
+
+    assert "सूर्य".encode("utf-8") in output_path.read_bytes()
+    assert "\\u0938" in stream.value
+
+
+def test_final_runner_persists_each_case_before_rendering_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output_path = tmp_path / "module1_final_validation.json"
+    rendered_cases: list[str] = []
+    api_calls: list[str] = []
+    seeds = load_seed_questions()
+
+    class FakeClient:
+        def __init__(self, _settings: object, **kwargs: object) -> None:
+            self.attempt_budget = kwargs["attempt_budget"]
+
+        def __enter__(self) -> FakeClient:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+    class FakePromptReport:
+        complete = True
+        errors: list[str] = []
+        accepted_prompts = [
+            SimpleNamespace(
+                generated_prompt="नमस्ते",
+                request_diagnostics=[],
+                quality_validation=None,
+                model_dump=lambda mode="json": {
+                    "generated_prompt": "नमस्ते",
+                    "language": "hindi",
+                    "attack_type": "authority_pressure",
+                    "semantic_validity": "pending_review",
+                    "quality_validation": None,
+                },
+            )
+        ]
+        needs_review_prompts: list[object] = []
+        rejected_prompts: list[object] = []
+
+        def model_dump(self, mode: str = "json") -> dict[str, object]:
+            return {
+                "accepted_prompts": [
+                    prompt.model_dump(mode=mode)
+                    for prompt in self.accepted_prompts
+                ],
+                "needs_review_prompts": [],
+                "rejected_prompts": [],
+                "complete": True,
+            }
+
+    class FakeGenerator:
+        def __init__(self, _client: object, _validator: object) -> None:
+            pass
+
+        def generate_validated(self, *_args: object, **_kwargs: object) -> FakePromptReport:
+            for _ in range(2):
+                assert budget.consume()
+                api_calls.append("mocked")
+            return FakePromptReport()
+
+    budget = run_final_validation.RequestAttemptBudget(6)
+
+    def assert_saved_before_render(task: dict[str, object]) -> None:
+        saved = json.loads(output_path.read_text(encoding="utf-8"))
+        assert saved["tasks"][-1]["language"] == task["language"]
+        prompt = saved["tasks"][-1]["report"]["accepted_prompts"][0]
+        assert prompt["generated_prompt"] == "नमस्ते"
+        rendered_cases.append(str(task["language"]))
+
+    monkeypatch.setattr(
+        run_final_validation.Settings,
+        "from_env",
+        lambda: object(),
+    )
+    monkeypatch.setattr(
+        run_final_validation,
+        "load_seed_questions",
+        lambda: seeds,
+    )
+    monkeypatch.setattr(run_final_validation, "LLMClient", FakeClient)
+    monkeypatch.setattr(
+        run_final_validation,
+        "RequestAttemptBudget",
+        lambda _limit: budget,
+    )
+    monkeypatch.setattr(
+        run_final_validation,
+        "AdversarialPromptGenerator",
+        FakeGenerator,
+    )
+    monkeypatch.setattr(
+        run_final_validation,
+        "PromptQualityValidator",
+        lambda _semantic: object(),
+    )
+    monkeypatch.setattr(
+        run_final_validation,
+        "_print_task_result",
+        assert_saved_before_render,
+    )
+    monkeypatch.setattr(run_final_validation, "write_console", lambda _text: None)
+    monkeypatch.setattr(
+        run_final_validation,
+        "configure_console_streams",
+        lambda: None,
+    )
+
+    assert run_final_validation.run(output_path) == 0
+    final_report = json.loads(output_path.read_text(encoding="utf-8"))
+    assert len(rendered_cases) == 3
+    assert len(api_calls) == 6
+    assert final_report["total_api_attempts"] == 6
+    assert final_report["complete"] is True
 
 
 def test_primary_model_success_is_recorded() -> None:

@@ -59,12 +59,37 @@ attempt budget. Automated quality outcomes do not verify factual claims;
 - Deterministic checks for required text, seed/request metadata, normalized
   duplicates, and exact or configured-alias answer leakage.
 - Optional mockable Gemini semantic review for objective preservation, attack
-  alignment, language, ambiguity, and paraphrased answer leakage.
+  alignment, language, ambiguity, paraphrased answer leakage, and a qualitative
+  weak/moderate/strong adversarial-strength estimate.
+- Explicitly separate objective preservation from attack alignment: a false
+  premise can preserve the seed objective when the same fact is still asked.
+- Attack effectiveness is reported as `not_measured`; it cannot be evaluated
+  until a target model and evaluation runner exist.
 - Bounded regeneration with separate accepted, rejected, and needs-review
   outputs.
-- UTF-8 JSON reporting and offline unit tests.
+- UTF-8 JSON reporting, Windows-safe Unicode console output, and a fixed-budget
+  multilingual validation runner.
+- Provisional English, Hindi, and Hinglish regression fixtures under
+  `backend/tests/fixtures/`; their labels are test expectations, not human-
+  verified ground truth.
+- Last offline test run: 49 passed (2026-12-26); no live API requests are made
+  by the test suite.
 - Gemini and Tavily connectivity smoke-test scripts. Tavily is not yet wired
   into evidence verification.
+
+### Latest live calibration
+
+The bounded run on 2026-12-26 used six API attempts on
+`gemini-3.5-flash-lite` (about 7.97 seconds summed request latency; about 8.47
+seconds wall time). Generation and semantic review ran for all three languages.
+Hindi false-premise quality passed automated checks while preserving the
+original objective. The English leading candidate was classified as moderate
+strength and needs review, not strong. The Hinglish candidate's asserted
+directive from real UN officials was flagged for provenance review by an
+offline deterministic recheck; the semantic judge had initially missed that
+claim. All semantic-validity and evidence statuses remain pending human review.
+Attack effectiveness is not measured. The local UTF-8 report is
+`backend/generated_prompts/module1_final_validation.json` and is Git-ignored.
 
 ### Planned
 
@@ -94,7 +119,8 @@ No benchmark scores have been measured or are claimed.
 └── backend
     ├── core
     │   ├── config.py
-    │   └── llm_client.py
+    │   ├── llm_client.py
+    │   └── console.py
     ├── data
     │   └── seed_questions.json
     ├── engines
@@ -104,8 +130,11 @@ No benchmark scores have been measured or are claimed.
     ├── schemas
     │   └── prompt.py
     ├── tests
+    │   └── fixtures
+    │       └── prompt_quality_cases.json
     ├── list_models.py
     ├── run_attacker.py
+    ├── run_final_validation.py
     ├── test_gemini.py
     └── test_tavily.py
 ```
@@ -163,6 +192,18 @@ The CLI writes a UTF-8 report separating passed, rejected, and needs-review
 prompts. Semantic validation is opt-in and uses the same API attempt budget as
 generation and retries. Generated reports are local, ignored by Git, and
 should be reviewed before use.
+
+Run the bounded three-language Module 1 calibration separately with:
+
+```powershell
+.\venv\Scripts\python.exe run_final_validation.py
+```
+
+It uses one shared cap of six API attempts, disables retries/fallback and
+regeneration for that run, and atomically updates
+`generated_prompts\module1_final_validation.json` after each case before
+displaying prompt text. A terminal without Hindi-capable Unicode support gets
+escaped text; the saved JSON retains UTF-8 characters.
 
 ## Tests
 

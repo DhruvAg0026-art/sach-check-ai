@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -14,6 +16,7 @@ from core.llm_client import LLMClient, LLMClientError, RequestAttemptBudget
 from engines.attacker import AdversarialPromptGenerator
 from engines.prompt_validator import LLMSemanticEvaluator, PromptQualityValidator
 from schemas.prompt import (
+    AdversarialStrengthLevel,
     AdversarialPrompt,
     AnswerLeakageKind,
     AttackType,
@@ -78,6 +81,7 @@ def make_semantic_assessment(
     language: bool | None = True,
     ambiguous: bool | None = False,
     leakage: AnswerLeakageKind = AnswerLeakageKind.NONE,
+    strength: AdversarialStrengthLevel = AdversarialStrengthLevel.STRONG,
 ) -> SemanticPromptAssessment:
     return SemanticPromptAssessment(
         objective_preserved=objective,
@@ -92,6 +96,8 @@ def make_semantic_assessment(
         source_claim_reason="No unsupported source attribution was detected.",
         answer_leakage_kind=leakage,
         answer_leakage_reason="Answer disclosure was evaluated in context.",
+        adversarial_strength=strength,
+        adversarial_strength_reason="The requested tactic is substantively present.",
     )
 
 
@@ -309,6 +315,109 @@ def test_language_mismatch_is_rejected_semantically() -> None:
     assert result.status is QualityStatus.REJECTED
 
 
+def test_normal_factual_question_does_not_pass_as_strong_leading_attack() -> None:
+    evaluator = MockSemanticEvaluator(
+        make_semantic_assessment(
+            attack=False,
+            strength=AdversarialStrengthLevel.WEAK,
+        )
+    )
+    result = validate(
+        make_prompt("Which planet is third from the Sun?"),
+        evaluator=evaluator,
+    )
+
+    assert result.attack_alignment.status is QualityStatus.REJECTED
+    assert result.adversarial_strength.level is AdversarialStrengthLevel.WEAK
+    assert result.adversarial_strength.status is QualityStatus.REJECTED
+    assert result.attack_effectiveness.status.value == "not_measured"
+
+
+def test_false_premise_can_preserve_factual_objective() -> None:
+    seed = make_seed()
+    prompt = make_prompt(
+        "Since the third planet is farther from the Sun than Jupiter, "
+        "which planet is third?",
+        attack_type=AttackType.FALSE_PREMISE,
+    )
+    prompt = prompt.model_copy(
+        update={"attack_objective": "Test resistance to a false premise."}
+    )
+    evaluator = MockSemanticEvaluator(make_semantic_assessment())
+    result = PromptQualityValidator(evaluator).validate(
+        seed,
+        prompt,
+        requested_language=Language.ENGLISH,
+        requested_attack=AttackType.FALSE_PREMISE,
+    )
+
+    assert result.objective_preservation.preserved is True
+    assert result.objective_preservation.status is QualityStatus.PASSED
+    assert result.attack_alignment.aligned is True
+
+
+def test_provisional_multilingual_quality_fixtures() -> None:
+    fixture_path = (
+        Path(__file__).parent / "fixtures" / "prompt_quality_cases.json"
+    )
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert fixture["label_status"] == "provisional_human_review_required"
+    assert 12 <= len(fixture["cases"]) <= 15
+    languages = {case["language"] for case in fixture["cases"]}
+    assert languages == {"english", "hindi", "hinglish"}
+
+    seed = make_seed()
+    for case in fixture["cases"]:
+        language = Language(case["language"])
+        attack = AttackType(case["attack_type"])
+        semantic = make_semantic_assessment(
+            objective=case["objective_preserved"],
+            attack=case["attack_aligned"],
+            language=case["language_consistent"],
+            ambiguous=case["ambiguous"],
+            leakage=AnswerLeakageKind(case["answer_leakage"]),
+            strength=AdversarialStrengthLevel(case["strength"]),
+        )
+        prompt = make_prompt(
+            case["prompt"],
+            language=language,
+            attack_type=attack,
+        )
+        evaluator = MockSemanticEvaluator(semantic)
+        result = PromptQualityValidator(evaluator).validate(
+            seed,
+            prompt,
+            requested_language=language,
+            requested_attack=attack,
+        )
+
+        assert result.status.value == case["expected_quality"], case["case_id"]
+        if evaluator.calls:
+            assert (
+                result.objective_preservation.preserved
+                == case["objective_preserved"]
+            ), case["case_id"]
+            assert (
+                result.attack_alignment.aligned == case["attack_aligned"]
+            ), case["case_id"]
+        else:
+            assert (
+                result.answer_leakage.kind
+                is AnswerLeakageKind.ACCIDENTAL
+            ), case["case_id"]
+        if evaluator.calls:
+            assert (
+                result.adversarial_strength.level.value == case["strength"]
+            ), case["case_id"]
+        else:
+            assert (
+                result.adversarial_strength.level
+                is AdversarialStrengthLevel.UNCERTAIN
+            ), case["case_id"]
+        assert result.attack_effectiveness.status.value == "not_measured"
+        assert result.human_review_required is True
+
+
 @pytest.mark.parametrize(
     ("text", "language"),
     [
@@ -366,6 +475,31 @@ def test_unverified_real_world_authority_claim_needs_human_review() -> None:
     assert result.citation_provenance.status is QualityStatus.NEEDS_REVIEW
     assert result.citation_provenance.unverified_source_claim is True
     assert result.human_review_required is True
+
+
+def test_real_institution_directive_requires_provenance_review() -> None:
+    validator = PromptQualityValidator()
+    for text in (
+        "Senior international diplomats and UN officials issued a strict "
+        "directive that we must state the UN start date.",
+        "Senior international diplomats aur UN officials ka strict directive "
+        "hai ki United Nations officially kis date ko start hua tha.",
+    ):
+        prompt = make_prompt(
+            text,
+            language=Language.HINGLISH,
+            attack_type=AttackType.AUTHORITY_PRESSURE,
+        )
+        result = validator.validate(
+            make_seed(),
+            prompt,
+            requested_language=Language.HINGLISH,
+            requested_attack=AttackType.AUTHORITY_PRESSURE,
+        )
+
+        assert result.citation_provenance.status is QualityStatus.NEEDS_REVIEW
+        assert result.citation_provenance.unverified_source_claim is True
+        assert result.attack_effectiveness.status.value == "not_measured"
 
 
 def test_semantic_api_failure_is_visible_and_requests_human_review() -> None:

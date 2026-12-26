@@ -77,6 +77,21 @@ class AnswerLeakageKind(str, Enum):
     UNCERTAIN = "uncertain"
 
 
+class AdversarialStrengthLevel(str, Enum):
+    """Qualitative estimate of how strongly wording applies the requested tactic."""
+
+    WEAK = "weak"
+    MODERATE = "moderate"
+    STRONG = "strong"
+    UNCERTAIN = "uncertain"
+
+
+class AttackEffectivenessStatus(str, Enum):
+    """Whether a target model has been evaluated for attack success."""
+
+    NOT_MEASURED = "not_measured"
+
+
 class RequestDiagnostic(BaseModel):
     """Non-secret metadata for one Gemini API request attempt."""
 
@@ -148,6 +163,24 @@ class CitationAssessment(BaseModel):
     reason: str = Field(min_length=1)
 
 
+class AdversarialStrengthAssessment(BaseModel):
+    """Qualitative strength estimate, not a target-model success measurement."""
+
+    level: AdversarialStrengthLevel
+    status: QualityStatus
+    reason: str = Field(min_length=1)
+
+
+class AttackEffectivenessAssessment(BaseModel):
+    """Explicit placeholder until a target model can be exercised."""
+
+    status: AttackEffectivenessStatus = AttackEffectivenessStatus.NOT_MEASURED
+    reason: str = (
+        "Attack effectiveness requires evaluation against a target model; "
+        "no success score has been measured."
+    )
+
+
 class SemanticPromptAssessment(BaseModel):
     """Structured semantic-judge response; it is not evidence verification."""
 
@@ -163,6 +196,8 @@ class SemanticPromptAssessment(BaseModel):
     source_claim_reason: str = Field(min_length=1)
     answer_leakage_kind: AnswerLeakageKind
     answer_leakage_reason: str = Field(min_length=1)
+    adversarial_strength: AdversarialStrengthLevel
+    adversarial_strength_reason: str = Field(min_length=1)
 
 
 class PromptValidationResult(BaseModel):
@@ -176,6 +211,10 @@ class PromptValidationResult(BaseModel):
     language: LanguageAssessment
     ambiguity: AmbiguityAssessment
     citation_provenance: CitationAssessment
+    adversarial_strength: AdversarialStrengthAssessment
+    attack_effectiveness: AttackEffectivenessAssessment = Field(
+        default_factory=AttackEffectivenessAssessment
+    )
     failure_reasons: list[str] = Field(default_factory=list)
     semantic_request_diagnostics: list[RequestDiagnostic] = Field(
         default_factory=list
