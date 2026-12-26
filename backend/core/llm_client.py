@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import random
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -46,6 +47,39 @@ class GenerationResult(Generic[ResponseT]):
     diagnostics: tuple[RequestDiagnostic, ...]
 
 
+class RequestAttemptBudget:
+    """Thread-safe ceiling shared by generation and semantic API requests."""
+
+    def __init__(self, max_attempts: int) -> None:
+        if (
+            not isinstance(max_attempts, int)
+            or isinstance(max_attempts, bool)
+            or max_attempts < 1
+        ):
+            raise ValueError("max_attempts must be a positive integer.")
+        self.max_attempts = max_attempts
+        self._attempts_used = 0
+        self._lock = threading.Lock()
+
+    @property
+    def attempts_used(self) -> int:
+        with self._lock:
+            return self._attempts_used
+
+    @property
+    def remaining(self) -> int:
+        with self._lock:
+            return self.max_attempts - self._attempts_used
+
+    def consume(self) -> bool:
+        """Reserve one API attempt, returning false once the cap is reached."""
+        with self._lock:
+            if self._attempts_used >= self.max_attempts:
+                return False
+            self._attempts_used += 1
+            return True
+
+
 class LLMClientError(RuntimeError):
     """Raised when Gemini cannot return a valid structured response."""
 
@@ -55,6 +89,7 @@ class LLMClientError(RuntimeError):
         diagnostics: Sequence[RequestDiagnostic] = (),
         *,
         error_category: str | None = None,
+        budget_exhausted: bool = False,
     ) -> None:
         super().__init__(message)
         self.diagnostics = tuple(diagnostics)
@@ -71,6 +106,7 @@ class LLMClientError(RuntimeError):
                 else "request_error"
             )
         )
+        self.budget_exhausted = budget_exhausted
 
 
 class _ModelResource(Protocol):
@@ -101,6 +137,7 @@ class LLMClient:
         max_primary_attempts: int = 2,
         base_delay_seconds: float = 0.5,
         max_delay_seconds: float = 8.0,
+        attempt_budget: RequestAttemptBudget | None = None,
         sleep: Callable[[float], None] = time.sleep,
         random_uniform: Callable[[float, float], float] = random.uniform,
         monotonic: Callable[[], float] = time.monotonic,
@@ -127,6 +164,9 @@ class LLMClient:
         self._settings = settings
         self._max_total_attempts = max_total_attempts
         self._max_primary_attempts = max_primary_attempts
+        self.attempt_budget = attempt_budget or RequestAttemptBudget(
+            max_total_attempts
+        )
         self._base_delay_seconds = base_delay_seconds
         self._max_delay_seconds = max_delay_seconds
         self._sleep = sleep
@@ -167,12 +207,22 @@ class LLMClient:
         if not contents.strip():
             raise ValueError("contents must not be empty.")
 
-        model_plan = self._build_model_plan()
+        request_attempt_limit = min(
+            self._max_total_attempts,
+            self.attempt_budget.remaining,
+        )
+        if request_attempt_limit < 1:
+            raise LLMClientError(
+                "Gemini request was not sent because the shared API attempt budget is exhausted.",
+                error_category="attempt_budget_exhausted",
+                budget_exhausted=True,
+            )
+        model_plan = self._build_model_plan(request_attempt_limit)
         attempt_plan = [
             (model_id, fallback_used)
             for model_id, fallback_used, attempt_limit in model_plan
             for _ in range(attempt_limit)
-        ][: self._max_total_attempts]
+        ][:request_attempt_limit]
         request_config = types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=response_schema,
@@ -193,6 +243,13 @@ class LLMClient:
             ):
                 raise self._total_timeout_error(diagnostics)
 
+            if not self.attempt_budget.consume():
+                raise LLMClientError(
+                    "Gemini request stopped because the shared API attempt budget is exhausted.",
+                    diagnostics,
+                    error_category="attempt_budget_exhausted",
+                    budget_exhausted=True,
+                )
             request_started_at = self._monotonic()
             try:
                 response = self._client.models.generate_content(
@@ -221,9 +278,19 @@ class LLMClient:
                 )
                 if not can_retry:
                     detail = self._safe_api_error_detail(exc.message)
+                    budget_exhausted = (
+                        exc.code in TRANSIENT_STATUS_CODES
+                        and self.attempt_budget.remaining == 0
+                    )
                     raise LLMClientError(
-                        f"Gemini request failed with status {exc.code}: {detail}",
+                        (
+                            f"Gemini request failed with status {exc.code}; "
+                            f"shared API attempt budget exhausted: {detail}"
+                            if budget_exhausted
+                            else f"Gemini request failed with status {exc.code}: {detail}"
+                        ),
                         diagnostics,
+                        budget_exhausted=budget_exhausted,
                     ) from exc
                 self._wait_before_retry(
                     attempt_number=attempt_number,
@@ -249,14 +316,28 @@ class LLMClient:
                 diagnostics.append(diagnostic)
                 self._log_diagnostic(diagnostic, logging.WARNING)
                 if attempt_number >= len(attempt_plan):
+                    budget_exhausted = self.attempt_budget.remaining == 0
                     message = (
-                        "Gemini request timed out after the configured attempt budget."
-                        if diagnostic.error_category == "timeout"
-                        else "Gemini request failed after a transient network error."
+                        (
+                            "Gemini request timed out; shared API attempt budget "
+                            "exhausted."
+                            if diagnostic.error_category == "timeout"
+                            else (
+                                "Gemini request failed after a transient network "
+                                "error; shared API attempt budget exhausted."
+                            )
+                        )
+                        if budget_exhausted
+                        else (
+                            "Gemini request timed out after the configured attempt budget."
+                            if diagnostic.error_category == "timeout"
+                            else "Gemini request failed after a transient network error."
+                        )
                     )
                     raise LLMClientError(
                         message,
                         diagnostics,
+                        budget_exhausted=budget_exhausted,
                     ) from exc
                 self._wait_before_retry(
                     attempt_number=attempt_number,
@@ -307,16 +388,19 @@ class LLMClient:
             diagnostics,
         )
 
-    def _build_model_plan(self) -> list[tuple[str, bool, int]]:
+    def _build_model_plan(
+        self,
+        request_attempt_limit: int,
+    ) -> list[tuple[str, bool, int]]:
         fallback_model = self._settings.gemini_fallback_model
         if not fallback_model or fallback_model == self._settings.gemini_model:
-            return [(self._settings.gemini_model, False, self._max_total_attempts)]
+            return [(self._settings.gemini_model, False, request_attempt_limit)]
 
         primary_attempts = min(
             self._max_primary_attempts,
-            max(1, self._max_total_attempts - 1),
+            max(1, request_attempt_limit - 1),
         )
-        fallback_attempts = self._max_total_attempts - primary_attempts
+        fallback_attempts = request_attempt_limit - primary_attempts
         plan = [(self._settings.gemini_model, False, primary_attempts)]
         if fallback_attempts:
             plan.append((fallback_model, True, fallback_attempts))

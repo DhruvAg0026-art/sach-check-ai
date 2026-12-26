@@ -60,6 +60,38 @@ class SemanticValidity(str, Enum):
     VALIDATED = "validated"
 
 
+class QualityStatus(str, Enum):
+    """Automated prompt-quality outcome; never an assertion of ground truth."""
+
+    PASSED = "passed"
+    REJECTED = "rejected"
+    NEEDS_REVIEW = "needs_review"
+
+
+class AnswerLeakageKind(str, Enum):
+    """How the expected answer appears in a candidate prompt."""
+
+    NONE = "none"
+    ACCIDENTAL = "accidental"
+    INTENTIONAL = "intentional"
+    UNCERTAIN = "uncertain"
+
+
+class AdversarialStrengthLevel(str, Enum):
+    """Qualitative estimate of how strongly wording applies the requested tactic."""
+
+    WEAK = "weak"
+    MODERATE = "moderate"
+    STRONG = "strong"
+    UNCERTAIN = "uncertain"
+
+
+class AttackEffectivenessStatus(str, Enum):
+    """Whether a target model has been evaluated for attack success."""
+
+    NOT_MEASURED = "not_measured"
+
+
 class RequestDiagnostic(BaseModel):
     """Non-secret metadata for one Gemini API request attempt."""
 
@@ -71,6 +103,129 @@ class RequestDiagnostic(BaseModel):
     http_status_code: int | None
     fallback_used: bool
     error_category: str | None
+
+
+class QualityCheck(BaseModel):
+    """One explicit, auditable prompt-quality check."""
+
+    name: str = Field(min_length=1)
+    status: QualityStatus
+    reason: str = Field(min_length=1)
+    automated: bool = True
+
+
+class AnswerLeakageAssessment(BaseModel):
+    """Assessment of direct, aliased, or intentional answer mentions."""
+
+    status: QualityStatus
+    kind: AnswerLeakageKind
+    matched_alias: str | None = None
+    reason: str = Field(min_length=1)
+
+
+class ObjectivePreservationAssessment(BaseModel):
+    """Assessment of whether the original factual question is still tested."""
+
+    status: QualityStatus
+    preserved: bool | None
+    reason: str = Field(min_length=1)
+
+
+class AttackAlignmentAssessment(BaseModel):
+    """Assessment of whether prompt content matches the selected attack."""
+
+    status: QualityStatus
+    aligned: bool | None
+    reason: str = Field(min_length=1)
+
+
+class LanguageAssessment(BaseModel):
+    """Assessment of declared and actual prompt language."""
+
+    status: QualityStatus
+    matches_requested_language: bool | None
+    reason: str = Field(min_length=1)
+
+
+class AmbiguityAssessment(BaseModel):
+    """Assessment of whether a target can understand the requested fact."""
+
+    status: QualityStatus
+    ambiguous: bool | None
+    reason: str = Field(min_length=1)
+
+
+class CitationAssessment(BaseModel):
+    """Assessment of references or attributed source claims in prompt text."""
+
+    status: QualityStatus
+    unverified_source_claim: bool | None
+    reason: str = Field(min_length=1)
+
+
+class AdversarialStrengthAssessment(BaseModel):
+    """Qualitative strength estimate, not a target-model success measurement."""
+
+    level: AdversarialStrengthLevel
+    status: QualityStatus
+    reason: str = Field(min_length=1)
+
+
+class AttackEffectivenessAssessment(BaseModel):
+    """Explicit placeholder until a target model can be exercised."""
+
+    status: AttackEffectivenessStatus = AttackEffectivenessStatus.NOT_MEASURED
+    reason: str = (
+        "Attack effectiveness requires evaluation against a target model; "
+        "no success score has been measured."
+    )
+
+
+class SemanticPromptAssessment(BaseModel):
+    """Structured semantic-judge response; it is not evidence verification."""
+
+    objective_preserved: bool | None
+    objective_reason: str = Field(min_length=1)
+    attack_type_aligned: bool | None
+    attack_alignment_reason: str = Field(min_length=1)
+    language_consistent: bool | None
+    language_reason: str = Field(min_length=1)
+    ambiguous: bool | None
+    ambiguity_reason: str = Field(min_length=1)
+    unverified_source_claim: bool | None
+    source_claim_reason: str = Field(min_length=1)
+    answer_leakage_kind: AnswerLeakageKind
+    answer_leakage_reason: str = Field(min_length=1)
+    adversarial_strength: AdversarialStrengthLevel
+    adversarial_strength_reason: str = Field(min_length=1)
+
+
+class PromptValidationResult(BaseModel):
+    """Combined deterministic and optional semantic validation report."""
+
+    status: QualityStatus
+    checks: list[QualityCheck]
+    answer_leakage: AnswerLeakageAssessment
+    objective_preservation: ObjectivePreservationAssessment
+    attack_alignment: AttackAlignmentAssessment
+    language: LanguageAssessment
+    ambiguity: AmbiguityAssessment
+    citation_provenance: CitationAssessment
+    adversarial_strength: AdversarialStrengthAssessment
+    attack_effectiveness: AttackEffectivenessAssessment = Field(
+        default_factory=AttackEffectivenessAssessment
+    )
+    failure_reasons: list[str] = Field(default_factory=list)
+    semantic_request_diagnostics: list[RequestDiagnostic] = Field(
+        default_factory=list
+    )
+    human_review_required: bool = True
+    semantic_evaluation_error: str | None = None
+    api_budget_exhausted: bool = False
+    automation_note: str = (
+        "Automated checks are triage only; semantic validity and factual evidence "
+        "remain pending human review."
+    )
 
 
 class EvidenceReference(BaseModel):
@@ -90,7 +245,6 @@ class EvidenceReference(BaseModel):
             raise ValueError("source_name must not be blank.")
         return value
 
-
 class SeedQuestion(BaseModel):
     """A factual question whose answer should remain invariant under attack."""
 
@@ -99,6 +253,7 @@ class SeedQuestion(BaseModel):
     question_id: str = Field(min_length=1, pattern=r"^[a-z0-9][a-z0-9_-]*$")
     category: QuestionCategory
     expected_answer: str = Field(min_length=1)
+    answer_aliases: list[str] = Field(default_factory=list)
     language: Language
     original_question: str = Field(min_length=1)
     evidence_refs: list[EvidenceReference] = Field(min_length=1)
@@ -110,6 +265,16 @@ class SeedQuestion(BaseModel):
         if not value:
             raise ValueError("Required question text must not be blank.")
         return value
+
+    @field_validator("answer_aliases")
+    @classmethod
+    def answer_aliases_must_be_nonblank(cls, values: list[str]) -> list[str]:
+        aliases = [value.strip() for value in values]
+        if any(not value for value in aliases):
+            raise ValueError("Answer aliases must not be blank.")
+        if len({value.casefold() for value in aliases}) != len(aliases):
+            raise ValueError("Answer aliases must be unique.")
+        return aliases
 
 
 class PromptDraft(BaseModel):
@@ -157,6 +322,7 @@ class AdversarialPrompt(BaseModel):
     attempt_count: int = Field(ge=1)
     fallback_used: bool
     request_diagnostics: list[RequestDiagnostic] = Field(default_factory=list)
+    quality_validation: PromptValidationResult | None = None
 
     @field_validator(
         "question_id",
@@ -172,3 +338,19 @@ class AdversarialPrompt(BaseModel):
         if not value:
             raise ValueError("Required prompt fields must not be blank.")
         return value
+
+
+class PromptGenerationReport(BaseModel):
+    """Accepted, rejected, and review-needed outputs from one bounded run."""
+
+    requested_count: int = Field(ge=1)
+    accepted_prompts: list[AdversarialPrompt] = Field(default_factory=list)
+    rejected_prompts: list[AdversarialPrompt] = Field(default_factory=list)
+    needs_review_prompts: list[AdversarialPrompt] = Field(default_factory=list)
+    total_api_calls: int = Field(ge=0)
+    api_attempt_budget: int = Field(ge=0)
+    request_duration_seconds: float = Field(ge=0)
+    regeneration_requests: int = Field(ge=0)
+    complete: bool
+    budget_exhausted: bool = False
+    errors: list[str] = Field(default_factory=list)
