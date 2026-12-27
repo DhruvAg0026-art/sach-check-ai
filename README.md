@@ -57,23 +57,34 @@ attempt budget. Automated quality outcomes do not verify factual claims;
 - English, Devanagari Hindi, and Romanized Hinglish generation across eight
   attack types.
 - Deterministic checks for required text, seed/request metadata, normalized
-  duplicates, and exact or configured-alias answer leakage.
+  duplicates, and context-aware exact or configured-alias answer leakage.
+- Unicode normalization preserves Devanagari combining marks, so Hindi text is
+  not collapsed during duplicate and answer-alias checks.
 - Optional mockable Gemini semantic review for objective preservation, attack
   alignment, language, ambiguity, paraphrased answer leakage, and a qualitative
   weak/moderate/strong adversarial-strength estimate.
+- Unresolved semantic source-attribution assessments remain `needs_review`;
+  deterministic evidence of an attribution is preserved when a judge is
+  uncertain.
 - Explicitly separate objective preservation from attack alignment: a false
   premise can preserve the seed objective when the same fact is still asked.
 - Attack effectiveness is reported as `not_measured`; it cannot be evaluated
   until a target model and evaluation runner exist.
 - Bounded regeneration with separate accepted, rejected, and needs-review
   outputs.
+- Stable individual prompt IDs and versioned generation reports. Older reports
+  without IDs or a schema version still load; missing prompt IDs are
+  deterministically backfilled.
+- Failed generation-attempt diagnostics are retained separately from API
+  attempt totals. The totals continue to come from the shared attempt budget,
+  avoiding duplicate accounting when diagnostics are serialized.
 - UTF-8 JSON reporting, Windows-safe Unicode console output, and a fixed-budget
   multilingual validation runner.
 - Provisional English, Hindi, and Hinglish regression fixtures under
   `backend/tests/fixtures/`; their labels are test expectations, not human-
   verified ground truth.
-- Last offline test run: 49 passed (2026-12-26); no live API requests are made
-  by the test suite.
+- Last Module 1 offline test run: 57 passed (2026-12-27), including the focused
+  regressions; no live API requests are made by these tests.
 - Gemini and Tavily connectivity smoke-test scripts. Tavily is not yet wired
   into evidence verification.
 
@@ -130,8 +141,11 @@ No benchmark scores have been measured or are claimed.
     ├── schemas
     │   └── prompt.py
     ├── tests
-    │   └── fixtures
-    │       └── prompt_quality_cases.json
+    │   ├── fixtures
+    │   │   └── prompt_quality_cases.json
+    │   ├── test_attacker.py
+    │   ├── test_prompt_validator.py
+    │   └── test_module1_regressions.py
     ├── list_models.py
     ├── run_attacker.py
     ├── run_final_validation.py
@@ -211,12 +225,20 @@ Offline tests mock all Gemini calls and do not consume API quota:
 
 ```powershell
 cd D:\sach-check-ai\backend
-.\venv\Scripts\python.exe -m pytest -q
+.\venv\Scripts\python.exe -m pytest -q `
+  tests\test_attacker.py `
+  tests\test_prompt_validator.py `
+  tests\test_module1_regressions.py
 ```
+
+The two `test_target*.py` files are paused Module 2 work and are not included
+until their production modules are implemented.
 
 ## Known limitations
 
 - A small alias list catches known forms, not every translation or paraphrase.
+  An alias already present in the seed question is not treated as leakage by
+  itself; an explicit answer assertion still triggers the check.
 - Semantic model judgments are probabilistic and can miss drift or false
   premises; they are not independent fact verification.
 - No target model, evidence verification pipeline, or repair engine is

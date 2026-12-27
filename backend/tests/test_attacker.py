@@ -393,6 +393,7 @@ def test_final_runner_persists_each_case_before_rendering_output(
     class FakePromptReport:
         complete = True
         errors: list[str] = []
+        failed_request_diagnostics: list[object] = []
         accepted_prompts = [
             SimpleNamespace(
                 generated_prompt="नमस्ते",
