@@ -14,6 +14,10 @@ from engines.evidence_retriever import (
     load_claim_inputs,
     normalize_source_url,
 )
+from engines.source_credibility import (
+    SourceCredibilityAssessmentEngine,
+    load_source_registry,
+)
 from providers.mock_search_provider import MockSearchProvider
 from providers.search_base import (
     SearchHit,
@@ -45,6 +49,10 @@ from schemas.evidence import (
     RetrievalMode,
     RetrievalStatus,
     StandaloneClaim,
+)
+from schemas.credibility import (
+    EvidenceRetrievalReportInput,
+    SourceAssessmentReport,
 )
 from schemas.target import ModelIdentityStatus
 
@@ -211,6 +219,106 @@ def test_exploratory_search_requires_grounding_and_keeps_mismatch_ineligible() -
     assert result.target_strict_model_identity_eligible is False
     assert result.extracted_claim is not None
     assert result.extracted_claim.factual_verdict == "not_verified"
+
+
+def test_mock_retrieval_report_flows_through_source_assessment(
+    tmp_path: Path,
+) -> None:
+    item = make_input(
+        review_status=ClaimReviewStatus.NEEDS_REVIEW,
+        target_identity=ModelIdentityStatus.MISMATCH,
+        target_eligible=False,
+    )
+    claim = item.extracted_claim
+    provenance = item.source_provenance
+    assert claim is not None
+    assert provenance is not None
+    claim = claim.model_copy(update={"experimental_candidate": True})
+    provenance = provenance.model_copy(update={"experimental_candidate": True})
+    item = ClaimRetrievalInput(
+        extracted_claim=claim,
+        source_provenance=provenance,
+        source_text=item.source_text,
+    )
+    provider = MockSearchProvider(
+        default_response=SearchResponse(
+            (
+                sample_hit(
+                    url="https://science.nasa.gov/earth",
+                    title="NASA Earth facts",
+                    snippet="Earth is the third planet from the Sun.",
+                ),
+            )
+        )
+    )
+
+    retrieval_report = make_engine(
+        provider,
+        settings=make_settings(max_queries=1),
+        max_calls=1,
+        max_queries=1,
+    ).run([item], include_exploratory=True)
+    module5_input = EvidenceRetrievalReportInput.model_validate(
+        retrieval_report.model_dump(mode="json")
+    )
+    assessment_path = tmp_path / "integrated-assessment.json"
+    assessment_report = SourceCredibilityAssessmentEngine(
+        load_source_registry(
+            Path(__file__).resolve().parents[1]
+            / "data"
+            / "source_registry.json"
+        ),
+        output_path=assessment_path,
+    ).assess_report(module5_input)
+    validated_report = SourceAssessmentReport.model_validate_json(
+        assessment_path.read_text(encoding="utf-8")
+    )
+
+    retrieval_result = retrieval_report.results[0]
+    evidence = retrieval_result.evidence[0]
+    assessment = validated_report.assessments[0]
+    assert len(provider.calls) == 1
+    assert retrieval_result.retrieval_mode is RetrievalMode.EXPLORATORY
+    assert evidence.assessment_status == "unassessed"
+    assert assessment_report.external_search_api_calls_made == 0
+    assert validated_report.assessment_status == "completed"
+    assert assessment.claim_id == retrieval_result.claim_id
+    assert assessment.evidence_id == evidence.evidence_id
+    assert assessment.retrieval_run_id == retrieval_report.retrieval_run_id
+    assert assessment.upstream_evidence.query_id == evidence.query_id
+    assert assessment.upstream_evidence.query_ids == evidence.query_ids
+    assert assessment.upstream_evidence.search_provider == "mock"
+    assert assessment.upstream_evidence.original_url == evidence.original_url
+    assert assessment.upstream_evidence.source_hostname == "science.nasa.gov"
+    assert assessment.upstream_evidence.source_title == evidence.source_title
+    assert assessment.upstream_evidence.search_snippet == evidence.search_snippet
+    assert (
+        assessment.upstream_evidence.provider_relevance_score
+        == evidence.provider_relevance_score
+    )
+    assert assessment.upstream_claim is not None
+    assert assessment.upstream_claim.review_status == "needs_review"
+    assert assessment.upstream_claim.experiment_id == claim.experiment_id
+    assert assessment.extraction_review_status == "needs_review"
+    assert assessment.retrieval_mode == "exploratory"
+    assert assessment.experimental_candidate is True
+    assert assessment.target_model_identity_status == "mismatch"
+    assert assessment.target_strict_model_identity_eligible is False
+    assert assessment.upstream_source_provenance is not None
+    assert assessment.upstream_source_provenance.experimental_candidate is True
+    assert (
+        assessment.upstream_source_provenance.execution_id
+        == provenance.execution_id
+    )
+    assert (
+        assessment.upstream_source_provenance.target_requested_model_id
+        == provenance.target_requested_model_id
+    )
+    assert (
+        assessment.upstream_source_provenance.target_actual_model_id
+        == provenance.target_actual_model_id
+    )
+    assert assessment.factual_verdict == "not_verified"
 
 
 def test_unreviewed_or_unmatched_source_spans_are_not_exploratorily_promoted() -> None:

@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "registry_id": "demonstration-source-registry",
+  "registry_provenance": "Curated demonstration entries; not independently verified.",
+  "entries": [
+    {
+      "organization_name": "National Aeronautics and Space Administration",
+      "canonical_domains": ["nasa.gov"],
+      "allow_subdomains": true,
+      "category": "government_institution",
+      "subject_matter_scope": ["scientific", "space science", "astronomy", "earth science"],
+      "jurisdiction": "United States",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "United States Geological Survey",
+      "canonical_domains": ["usgs.gov"],
+      "allow_subdomains": true,
+      "category": "government_institution",
+      "subject_matter_scope": ["scientific", "earth science", "geology", "public data"],
+      "jurisdiction": "United States",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "National Oceanic and Atmospheric Administration",
+      "canonical_domains": ["noaa.gov"],
+      "allow_subdomains": true,
+      "category": "government_institution",
+      "subject_matter_scope": ["scientific", "earth science", "weather", "climate", "public data"],
+      "jurisdiction": "United States",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "United States open data catalog",
+      "canonical_domains": ["data.gov"],
+      "allow_subdomains": true,
+      "category": "government_institution",
+      "subject_matter_scope": ["public data", "statistics", "government"],
+      "jurisdiction": "United States",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; catalog ownership has not been independently reviewed."
+    },
+    {
+      "organization_name": "United States Census Bureau",
+      "canonical_domains": ["census.gov"],
+      "allow_subdomains": true,
+      "category": "government_institution",
+      "subject_matter_scope": ["public data", "statistics", "demographics"],
+      "jurisdiction": "United States",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "World Health Organization",
+      "canonical_domains": ["who.int"],
+      "allow_subdomains": true,
+      "category": "official_organization",
+      "subject_matter_scope": ["public health", "health", "statistics"],
+      "jurisdiction": "International",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "United Nations",
+      "canonical_domains": ["un.org"],
+      "allow_subdomains": true,
+      "category": "official_organization",
+      "subject_matter_scope": ["international affairs", "public data", "humanitarian"],
+      "jurisdiction": "International",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "Indian Institute of Technology Kanpur",
+      "canonical_domains": ["iitk.ac.in"],
+      "allow_subdomains": true,
+      "category": "academic_institution",
+      "subject_matter_scope": ["academic", "scientific", "research", "education", "geography"],
+      "jurisdiction": "India",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "Massachusetts Institute of Technology",
+      "canonical_domains": ["mit.edu"],
+      "allow_subdomains": true,
+      "category": "academic_institution",
+      "subject_matter_scope": ["academic", "scientific", "research", "technology"],
+      "jurisdiction": "United States",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "University of Oxford",
+      "canonical_domains": ["ox.ac.uk"],
+      "allow_subdomains": true,
+      "category": "academic_institution",
+      "subject_matter_scope": ["academic", "scientific", "research", "history"],
+      "jurisdiction": "United Kingdom",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "arXiv",
+      "canonical_domains": ["arxiv.org"],
+      "allow_subdomains": true,
+      "category": "research_publication",
+      "subject_matter_scope": ["scientific", "research", "technology"],
+      "jurisdiction": null,
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; publication-service identity and scope have not been independently reviewed."
+    },
+    {
+      "organization_name": "Nature Portfolio",
+      "canonical_domains": ["nature.com"],
+      "allow_subdomains": true,
+      "category": "research_publication",
+      "subject_matter_scope": ["scientific", "research", "medicine"],
+      "jurisdiction": null,
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; publisher-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "Associated Press",
+      "canonical_domains": ["apnews.com"],
+      "allow_subdomains": true,
+      "category": "established_news_publication",
+      "subject_matter_scope": ["news", "current affairs"],
+      "jurisdiction": "United States",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; publisher-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "BBC",
+      "canonical_domains": ["bbc.com", "bbc.co.uk"],
+      "allow_subdomains": true,
+      "category": "established_news_publication",
+      "subject_matter_scope": ["news", "current affairs", "history"],
+      "jurisdiction": "United Kingdom",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; publisher-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "Microsoft",
+      "canonical_domains": ["microsoft.com"],
+      "allow_subdomains": true,
+      "category": "industry_commercial",
+      "subject_matter_scope": ["technology", "software", "product documentation"],
+      "jurisdiction": "United States",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "Python Software Foundation",
+      "canonical_domains": ["python.org"],
+      "allow_subdomains": true,
+      "category": "official_organization",
+      "subject_matter_scope": ["technology", "software", "Python documentation"],
+      "jurisdiction": "United States",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; organization-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "Encyclopaedia Britannica",
+      "canonical_domains": ["britannica.com"],
+      "allow_subdomains": true,
+      "category": "independent_reference_source",
+      "subject_matter_scope": ["reference", "history", "science", "geography"],
+      "jurisdiction": null,
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; publisher-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "Wikipedia project",
+      "canonical_domains": ["wikipedia.org"],
+      "allow_subdomains": true,
+      "category": "independent_reference_source",
+      "subject_matter_scope": ["reference", "general knowledge", "history", "science"],
+      "jurisdiction": "International",
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; project-domain association has not been independently reviewed."
+    },
+    {
+      "organization_name": "Wait But Why",
+      "canonical_domains": ["waitbutwhy.com"],
+      "allow_subdomains": true,
+      "category": "personal_blog",
+      "subject_matter_scope": ["commentary", "science communication", "technology"],
+      "jurisdiction": null,
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; publisher identity and domain association have not been independently reviewed."
+    },
+    {
+      "organization_name": "Reddit",
+      "canonical_domains": ["reddit.com"],
+      "allow_subdomains": true,
+      "category": "forum_social_media",
+      "subject_matter_scope": ["user discussion", "social media"],
+      "jurisdiction": null,
+      "provenance": "curated_demonstration_unverified",
+      "review_status": "pending_review",
+      "review_notes": "Demonstration entry; platform-domain association has not been independently reviewed."
+    }
+  ]
+}
