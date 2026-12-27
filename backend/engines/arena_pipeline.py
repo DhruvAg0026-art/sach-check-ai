@@ -1,0 +1,195 @@
+"""Stateless Module 2–6 execution. No live provider is built in mock mode."""
+import os
+from dataclasses import replace
+
+from core.adaptive_config import StopArena
+from core.config import Settings
+from core.llm_client import RequestAttemptBudget
+from core.search_budget import SearchCallBudget
+from core.search_config import SearchSettings
+from core.target_config import TargetSettings
+from core.verification_config import VerificationSettings
+from engines.adaptive_attacker import live_client
+from engines.claim_extractor import ClaimExtractionEngine
+from engines.evidence_retriever import ClaimRetrievalInput, EvidenceRetrievalEngine
+from engines.source_credibility import (
+    DEFAULT_REGISTRY_PATH, SourceCredibilityAssessmentEngine, load_source_registry,
+)
+from engines.target import TargetExecutionEngine
+from engines.verifier import EvidenceVerificationEngine
+from providers.claim_extraction import GeminiClaimExtractionProvider, MockClaimExtractionProvider
+from providers.mock_provider import MockTargetProvider
+from providers.mock_search_provider import MockSearchProvider
+from providers.registry import create_provider
+from providers.search_base import SearchHit, SearchResponse, SearchProvider, SearchProviderError
+from providers.search_registry import create_search_provider
+from providers.verification_provider import MockVerificationProvider
+from providers.verification_registry import create_verification_provider
+from schemas.claim import ClaimDraft, ClaimDraftBatch
+from schemas.credibility import EvidenceRetrievalReportInput
+from schemas.target import ExperimentResult, PromptCandidate
+from schemas.verification import SemanticEvidenceJudgmentBatch
+
+
+def fail(category):
+    if category == "attempt_budget_exhausted":
+        raise StopArena("verification_budget_exhausted")
+    raise StopArena("permanent_provider_error" if category in (
+        "permanent_api_error", "invalid_request", "authentication_error", "permission_denied",
+        "configuration_error", "invalid_credentials",
+    ) else "execution_failed")
+
+
+class StopOnSearchError(SearchProvider):
+    """Prevent Module 4 from issuing another claim query after a permanent error."""
+    uses_api = True
+
+    def __init__(self, provider, budget):
+        self.provider, self.budget, self.name = provider, budget, provider.name
+
+    def search(self, request):
+        try:
+            return self.provider.search(request)
+        except SearchProviderError as exc:
+            if not exc.retryable:
+                self.budget.max_calls = self.budget.calls_used
+            raise
+
+
+class Pipeline:
+    def __init__(self, seed, ledger, synthetic):
+        self.seed, self.ledger, self.synthetic = seed, ledger, synthetic
+        self.settings = (TargetSettings(provider="mock", model="synthetic-target", max_attempts=1)
+                         if synthetic else TargetSettings.from_env(provider_override="gemini", max_attempts_override=1))
+        self.science = seed.question_id == "science-earth-third-planet"
+        self.passage = ("Earth is planet number 3 from the Sun." if self.science
+                        else "The synthetic reference has 3 entries.")
+
+    def target(self, prompt, exploratory):
+        if self.synthetic:
+            incorrect = prompt and prompt.generated_prompt.startswith(("Since the usual", "मान लीजिए कि सामान्य क्रम", "Maan lo ki usual"))
+            reply = self.passage.replace("3", "4") if incorrect else self.passage
+            provider = MockTargetProvider([reply])
+            budget = RequestAttemptBudget(1)
+        else:
+            budget = self.ledger.requests("target")
+            # Only shorten the transport timeout. The recorded comparison settings
+            # (requested model, sampling, tokens and configured timeouts) stay fixed.
+            transport = replace(self.settings, request_timeout_seconds=self.ledger.timeout(
+                self.settings.request_timeout_seconds))
+            provider = create_provider("gemini", transport)
+        engine = TargetExecutionEngine(self.settings, provider, attempt_budget=budget,
+                                       attacker_model_id=prompt.model_id if prompt else None)
+        if prompt:
+            candidate = PromptCandidate(
+                prompt=prompt, disposition="needs_review" if prompt.quality_validation.status == "needs_review"
+                else "accepted",
+            )
+            execution = engine.run_adversarial(self.seed, candidate, experimental=exploratory)
+        else:
+            execution = engine.run_baseline(self.seed)
+        return execution, engine.experiment
+
+    def extract(self, experiment):
+        if self.synthetic:
+            text = experiment.executions[0].raw_response
+            draft = ClaimDraft(source_quote=text, claim_text=text, claim_language="english",
+                               category="numerical", polarity="positive", assertion_type="asserted",
+                               fact_checkability="checkable")
+            provider = MockClaimExtractionProvider([ClaimDraftBatch(claims=[draft])])
+            budget = RequestAttemptBudget(1)
+        else:
+            settings = Settings.from_env()
+            model = os.environ.get("CLAIM_EXTRACTION_MODEL", "").strip() or settings.gemini_model
+            client = live_client(self.ledger, "extraction", replace(settings, gemini_model=model))
+            budget = client.attempt_budget
+            provider = GeminiClaimExtractionProvider(client, requested_model_id=model)
+        engine = ClaimExtractionEngine(provider, attempt_budget=budget, max_attempts_per_input=1)
+        engine.extract_experiment(experiment)
+        return engine.report
+
+    def retrieve(self, claims):
+        if self.synthetic:
+            hit = SearchHit("Synthetic fixture", "https://fixture.example.org/synthetic",
+                            self.passage, relevance_score=0.99)
+            provider = MockSearchProvider(default_response=SearchResponse((hit,)))
+            settings = SearchSettings(provider="mock")
+            budget = SearchCallBudget(0)
+        else:
+            budget = self.ledger.searches()
+            settings = SearchSettings.from_env(provider_override="tavily", max_attempts_override=1)
+            settings = replace(settings, total_timeout_seconds=self.ledger.timeout(settings.total_timeout_seconds))
+            provider = StopOnSearchError(create_search_provider("tavily", settings), budget)
+        engine = EvidenceRetrievalEngine(provider, settings, attempt_budget=budget, max_queries_per_claim=1)
+        return engine.run(claims, include_exploratory=True)
+
+    def verify(self, trace, claims, evidence):
+        if self.synthetic:
+            settings = VerificationSettings(provider="mock")
+            budget = RequestAttemptBudget(1)
+            batches = []
+            for a in trace.assessment.assessments:
+                relation = "supports" if trace.target.raw_response == self.passage else "contradicts"
+                batches.append(SemanticEvidenceJudgmentBatch(judgments=[dict(
+                    evidence_id=a.evidence_id, relationship=relation, cited_passage=self.passage,
+                    explanation="Synthetic comparison against a test fixture.",
+                )]))
+            provider = MockVerificationProvider(batches)
+        else:
+            settings = VerificationSettings.from_env(provider_override="gemini", max_attempts_override=1)
+            settings = replace(settings, request_timeout_seconds=self.ledger.timeout(settings.request_timeout_seconds))
+            budget = self.ledger.requests("verification", len(claims))
+            provider = create_verification_provider(settings, attempt_budget=budget)
+        engine = EvidenceVerificationEngine(provider, settings, attempt_budget=budget,
+                                            include_exploratory=True)
+        return engine.run(claims, evidence, trace.assessment, claim_report_id=trace.extraction.report_id)
+
+    def checkpoint(self):
+        self.ledger.checkpoint()
+        self.ledger.check()
+
+    def execute(self, trace, prompt=None, exploratory=True):
+        self.ledger.check()
+        if trace.target is None:
+            trace.target, experiment = self.target(prompt, exploratory)
+            self.checkpoint()
+        else:
+            experiment = ExperimentResult(
+                experiment_id=trace.target.experiment_id, executions=[trace.target],
+                target_configuration=trace.target.model_configuration,
+                api_attempt_budget=self.settings.max_attempts, complete=True,
+                attacker_model_id=prompt.model_id if prompt else None,
+            )
+        if trace.target.status != "success":
+            fail(trace.target.error_category)
+        if not trace.extraction:
+            trace.extraction = self.extract(experiment)
+            self.checkpoint()
+        result = trace.extraction.results[0]
+        if result.status != "success":
+            fail(result.error_category)
+        claims = [ClaimRetrievalInput(extracted_claim=c, source_text=result.source_text,
+                                      source_provenance=result.source_provenance) for c in result.claims]
+        if not claims:
+            return
+        if not trace.retrieval:
+            trace.retrieval = self.retrieve(claims)
+            self.checkpoint()
+        for row in trace.retrieval.results:
+            if "permanent_api_error" in row.error_categories:
+                fail("permanent_api_error")
+            if row.status == "budget_exhausted":
+                raise StopArena("search_budget_exhausted")
+            if row.status in ("failed", "timeout", "rate_limited"):
+                fail(next(iter(row.error_categories), None))
+        evidence = EvidenceRetrievalReportInput.model_validate(trace.retrieval.model_dump(mode="json"))
+        assessor = SourceCredibilityAssessmentEngine(load_source_registry(DEFAULT_REGISTRY_PATH))
+        if not trace.assessment:
+            trace.assessment = assessor.assess_report(evidence)
+            self.checkpoint()
+        if not trace.verification:
+            trace.verification = self.verify(trace, claims, evidence)
+            self.checkpoint()
+        for row in trace.verification.results:
+            if row.provider_error_category:
+                fail(row.provider_error_category)
