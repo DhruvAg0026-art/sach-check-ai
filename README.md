@@ -86,7 +86,7 @@ attempt budget. Automated quality outcomes do not verify factual claims;
 - Provisional English, Hindi, and Hinglish regression fixtures under
   `backend/tests/fixtures/`; their labels are test expectations, not human-
   verified ground truth.
-- Full offline suite: 90 passed. Python compilation, `pip check`, and
+- Full offline suite: 97 passed. Python compilation, `pip check`, and
   `git diff --check` also passed. All automated target-provider tests mock API
   interactions.
 - Credential-free CLI check against the saved validation wrapper produced one
@@ -95,9 +95,15 @@ attempt budget. Automated quality outcomes do not verify factual claims;
   mock providers, an extensible explicit registry, independent target settings,
   stateless baseline/adversarial requests, paired language tracking, and
   versioned Pydantic execution records.
+- Target executions preserve requested and provider-reported model IDs. Identity
+  is compared exactly as `matching`, `mismatch`, or `unknown`; mismatch and
+  unknown records are ineligible for strict model-specific aggregation. Older
+  experiment JSON remains loadable, with identity derived only from recorded
+  IDs and missing actual IDs left unknown.
 - Target execution saves UTF-8 JSON atomically and incrementally under
   `backend/generated_results/`; credentials are excluded from configuration
-  snapshots and error diagnostics.
+  snapshots and error diagnostics. Failed target requests retain diagnostics
+  and are accounted once.
 - Module 1 report loading preserves candidate disposition, stable prompt IDs,
   report schema version, and provenance. Accepted candidates run by default;
   needs-review candidates require explicit experimental opt-in; rejected
@@ -133,11 +139,13 @@ inputs, responses, IDs, provenance, statuses, and available metadata are saved
 in `backend/generated_results/module2_live_smoke.json` (Git-ignored).
 
 The configured request model was `gemini-3.5-flash`, while both responses
-reported `gemini-3.6-flash` as the actual model ID. No application-level model
-fallback was configured or used, but the provider-reported model mismatch is
-unresolved; do not treat this run as validation of `gemini-3.5-flash` until
-that identity resolution is confirmed. No factual-accuracy or attack-
-effectiveness score was calculated. Seed evidence remains `pending_review`.
+reported `gemini-3.6-flash` as the actual model ID. The saved results now
+record `mismatch` and set strict model-identity eligibility to false for both
+executions and their comparison. No application-level model fallback was
+configured or used. Do not treat this run as validation of
+`gemini-3.5-flash` until the provider-reported identity is resolved. No
+factual-accuracy or attack-effectiveness score was calculated. Seed evidence
+remains `pending_review`.
 
 ### Planned
 
@@ -148,7 +156,8 @@ effectiveness score was calculated. Seed evidence remains `pending_review`.
 
 The Target LLM Execution Engine records raw responses only. It does not extract
 claims, verify evidence, repair answers, or calculate attack effectiveness,
-break-rate, or accuracy. Seed evidence and semantic validity remain pending
+break-rate, or accuracy. Model-identity eligibility is not factual validation
+or full benchmark approval. Seed evidence and semantic validity remain pending
 human review; experimental candidates are not verified benchmark data.
 
 ## Technology stack
@@ -196,6 +205,7 @@ human review; experimental candidates are not verified benchmark data.
     │   ├── test_module1_regressions.py
     │   ├── test_target.py
     │   ├── test_target_providers.py
+    │   ├── test_target_model_identity.py
     │   └── test_target_integration.py
     ├── list_models.py
     ├── run_attacker.py
@@ -299,8 +309,8 @@ The CLI also supports `--output`, repeated `--seed-id`, `--baseline-only`,
 `--provider`, `--model`, and `--max-api-attempts`. It never silently substitutes
 a target model. Run offline tests from `backend` with
 `.\venv\Scripts\python.exe -m pytest -q`; tests mock provider calls and make no
-live API requests. Live smoke-test results are recorded separately below after
-the bounded run, if target credentials and model access are available.
+live API requests. The bounded live smoke-test results and model identity
+limitation are recorded above.
 
 Run the bounded three-language Module 1 calibration separately with:
 
@@ -320,14 +330,11 @@ Offline tests mock all Gemini calls and do not consume API quota:
 
 ```powershell
 cd D:\sach-check-ai\backend
-.\venv\Scripts\python.exe -m pytest -q `
-  tests\test_attacker.py `
-  tests\test_prompt_validator.py `
-  tests\test_module1_regressions.py
+.\venv\Scripts\python.exe -m pytest -q
 ```
 
-The two `test_target*.py` files are paused Module 2 work and are not included
-until their production modules are implemented.
+The full offline suite includes Module 1 and target-engine tests; provider
+interactions are mocked and the suite makes no live API requests.
 
 ## Known limitations
 
@@ -336,8 +343,8 @@ until their production modules are implemented.
   itself; an explicit answer assertion still triggers the check.
 - Semantic model judgments are probabilistic and can miss drift or false
   premises; they are not independent fact verification.
-- No target model, evidence verification pipeline, or repair engine is
-  implemented yet.
+- Target execution is implemented, but claim extraction, evidence verification,
+  and answer repair are not.
 - Seed evidence and semantic validity require human review; a reachable URL or
   supporting passage alone is not treated as verified ground truth.
 - Provider model access, service behavior, rate limits, and cost can change.
@@ -345,7 +352,7 @@ until their production modules are implemented.
 ## Roadmap
 
 1. Human-review and refine the Module 1 seed set and generated prompts.
-2. Implement the Target LLM Engine and reproducible evaluation records.
+2. Review and merge the Target LLM Engine with model-identity safeguards.
 3. Add source-grounded evidence verification with provenance and review status.
 4. Implement answer repair and comparative evaluation.
 5. Expand the curated multilingual benchmark only after the pipeline is stable.

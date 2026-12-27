@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
+from typing import Sequence
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from schemas.prompt import (
     AdversarialPrompt,
@@ -45,6 +46,12 @@ class CandidateDisposition(str, Enum):
 class LanguageRelation(str, Enum):
     SAME_LANGUAGE = "same_language"
     CROSS_LANGUAGE = "cross_language"
+
+
+class ModelIdentityStatus(str, Enum):
+    MATCHING = "matching"
+    MISMATCH = "mismatch"
+    UNKNOWN = "unknown"
 
 
 class TargetRequestDiagnostic(BaseModel):
@@ -178,6 +185,8 @@ class TargetExecution(BaseModel):
     provider: str = Field(min_length=1)
     requested_model_id: str = Field(min_length=1)
     actual_model_id: str | None = None
+    model_identity_status: ModelIdentityStatus | None = None
+    strict_model_identity_eligible: bool | None = None
     model_configuration: TargetModelConfiguration
     language: Language
     seed_evidence_statuses: list[EvidenceStatus] = Field(default_factory=list)
@@ -197,6 +206,41 @@ class TargetExecution(BaseModel):
     prompt_provenance: PromptProvenance | None = None
     experimental_candidate: bool = False
 
+    @model_validator(mode="after")
+    def derive_model_identity(self) -> TargetExecution:
+        expected_status = model_identity_status(
+            self.requested_model_id,
+            self.actual_model_id,
+        )
+        if (
+            self.model_identity_status is not None
+            and self.model_identity_status is not expected_status
+        ):
+            raise ValueError("model_identity_status conflicts with model IDs.")
+        expected_eligibility = expected_status is ModelIdentityStatus.MATCHING
+        if (
+            self.strict_model_identity_eligible is not None
+            and self.strict_model_identity_eligible != expected_eligibility
+        ):
+            raise ValueError(
+                "strict_model_identity_eligible conflicts with model identity."
+            )
+        self.model_identity_status = expected_status
+        self.strict_model_identity_eligible = expected_eligibility
+        return self
+
+
+def model_identity_status(
+    requested_model_id: str,
+    actual_model_id: str | None,
+) -> ModelIdentityStatus:
+    """Compare provider model identifiers exactly; never infer alias equivalence."""
+    if actual_model_id is None:
+        return ModelIdentityStatus.UNKNOWN
+    if actual_model_id == requested_model_id:
+        return ModelIdentityStatus.MATCHING
+    return ModelIdentityStatus.MISMATCH
+
 
 class TargetComparison(BaseModel):
     """Pairing metadata; it reports no effectiveness or factual score."""
@@ -212,10 +256,36 @@ class TargetComparison(BaseModel):
     baseline_language: Language
     attack_language: Language
     language_relation: LanguageRelation
+    model_identity_status: ModelIdentityStatus | None = None
+    strict_model_identity_eligible: bool | None = None
     same_target_settings: bool = True
     comparison_note: str = (
         "Baseline and adversarial prompts use separate stateless requests. "
         "Differences must not be attributed to the attack when languages differ."
+    )
+
+
+def comparison_model_identity(
+    comparison: TargetComparison,
+    executions: Sequence[TargetExecution],
+) -> tuple[ModelIdentityStatus, bool]:
+    """Resolve pair identity from its recorded baseline and attack executions."""
+    by_id = {execution.execution_id: execution for execution in executions}
+    baseline = by_id.get(comparison.baseline_execution_id or "")
+    adversarial = by_id.get(comparison.adversarial_execution_id or "")
+    if baseline is None or adversarial is None:
+        return ModelIdentityStatus.UNKNOWN, False
+
+    identities = (baseline.model_identity_status, adversarial.model_identity_status)
+    if ModelIdentityStatus.MISMATCH in identities:
+        return ModelIdentityStatus.MISMATCH, False
+    if ModelIdentityStatus.UNKNOWN in identities:
+        return ModelIdentityStatus.UNKNOWN, False
+    if baseline.actual_model_id != adversarial.actual_model_id:
+        return ModelIdentityStatus.MISMATCH, False
+    return (
+        ModelIdentityStatus.MATCHING,
+        comparison.same_target_settings,
     )
 
 
@@ -254,3 +324,51 @@ class ExperimentResult(BaseModel):
     errors: list[str] = Field(default_factory=list)
     budget_exhausted: bool = False
     complete: bool = False
+
+    @model_validator(mode="after")
+    def derive_comparison_model_identity(self) -> ExperimentResult:
+        for comparison in self.comparisons:
+            expected_status, expected_eligibility = comparison_model_identity(
+                comparison,
+                self.executions,
+            )
+            if (
+                comparison.model_identity_status is not None
+                and comparison.model_identity_status is not expected_status
+            ):
+                raise ValueError(
+                    "comparison model_identity_status conflicts with its executions."
+                )
+            if (
+                comparison.strict_model_identity_eligible is not None
+                and comparison.strict_model_identity_eligible
+                != expected_eligibility
+            ):
+                raise ValueError(
+                    "comparison strict_model_identity_eligible conflicts with its executions."
+                )
+            comparison.model_identity_status = expected_status
+            comparison.strict_model_identity_eligible = expected_eligibility
+
+        if any(
+            execution.model_identity_status is ModelIdentityStatus.MISMATCH
+            for execution in self.executions
+        ) and not any(
+            "model ID mismatch" in limitation
+            for limitation in self.limitations
+        ):
+            self.limitations.append(
+                "Provider-reported model ID mismatch; strict model-specific aggregation is ineligible."
+            )
+        elif any(
+            execution.model_identity_status is ModelIdentityStatus.UNKNOWN
+            and execution.status is ExecutionStatus.SUCCESS
+            for execution in self.executions
+        ) and not any(
+            "model identity unknown" in limitation
+            for limitation in self.limitations
+        ):
+            self.limitations.append(
+                "Actual model identity unknown; strict model-specific aggregation is ineligible."
+            )
+        return self

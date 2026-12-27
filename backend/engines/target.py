@@ -31,6 +31,7 @@ from schemas.target import (
     ExecutionType,
     ExperimentResult,
     LanguageRelation,
+    ModelIdentityStatus,
     PromptCandidate,
     PromptProvenance,
     SkippedCandidate,
@@ -38,6 +39,7 @@ from schemas.target import (
     TargetExecution,
     TargetModelConfiguration,
     TargetRequestDiagnostic,
+    comparison_model_identity,
 )
 
 DEFAULT_RESULTS_DIRECTORY = Path(__file__).resolve().parents[1] / "generated_results"
@@ -550,6 +552,7 @@ class TargetExecutionEngine:
         self._target_attempts_used += execution.api_attempt_count
         self.experiment.executions.append(execution)
         self.experiment.total_target_latency_seconds += latency
+        self._record_model_identity_limitation(execution)
         self._refresh_budget_metadata()
         return execution
 
@@ -594,10 +597,6 @@ class TargetExecutionEngine:
             prompt_provenance=prompt_provenance,
             experimental_candidate=experimental,
         )
-        self._target_attempts_used += attempt_count
-        self.experiment.executions.append(execution)
-        self.experiment.total_target_latency_seconds += latency
-        self._refresh_budget_metadata()
         return execution
 
     @staticmethod
@@ -630,7 +629,7 @@ class TargetExecutionEngine:
             if seed.language is candidate.prompt.language
             else LanguageRelation.CROSS_LANGUAGE
         )
-        return TargetComparison(
+        comparison = TargetComparison(
             experiment_id=self.experiment.experiment_id,
             seed_id=seed.question_id,
             adversarial_prompt_id=candidate.prompt.prompt_id,
@@ -640,6 +639,46 @@ class TargetExecutionEngine:
             attack_language=candidate.prompt.language,
             language_relation=relation,
         )
+        identity_status, identity_eligible = comparison_model_identity(
+            comparison,
+            self.experiment.executions,
+        )
+        comparison.model_identity_status = identity_status
+        comparison.strict_model_identity_eligible = identity_eligible
+        if identity_status is ModelIdentityStatus.MISMATCH:
+            limitation = (
+                "Provider-reported model ID mismatch; strict model-specific "
+                "aggregation is ineligible."
+            )
+            if limitation not in self.experiment.limitations:
+                self.experiment.limitations.append(limitation)
+        elif identity_status is ModelIdentityStatus.UNKNOWN:
+            limitation = (
+                "Actual model identity unknown; strict model-specific "
+                "aggregation is ineligible."
+            )
+            if limitation not in self.experiment.limitations:
+                self.experiment.limitations.append(limitation)
+        return comparison
+
+    def _record_model_identity_limitation(self, execution: TargetExecution) -> None:
+        if execution.model_identity_status is ModelIdentityStatus.MISMATCH:
+            limitation = (
+                "Provider-reported model ID mismatch; strict model-specific "
+                "aggregation is ineligible."
+            )
+        elif (
+            execution.model_identity_status is ModelIdentityStatus.UNKNOWN
+            and execution.status is ExecutionStatus.SUCCESS
+        ):
+            limitation = (
+                "Actual model identity unknown; strict model-specific "
+                "aggregation is ineligible."
+            )
+        else:
+            return
+        if limitation not in self.experiment.limitations:
+            self.experiment.limitations.append(limitation)
 
     def _record_skipped(self, candidate: PromptCandidate, reason: str) -> None:
         self.experiment.skipped_candidates.append(
