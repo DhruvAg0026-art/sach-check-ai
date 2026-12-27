@@ -45,6 +45,7 @@ class GenerationResult(Generic[ResponseT]):
     attempt_count: int
     fallback_used: bool
     diagnostics: tuple[RequestDiagnostic, ...]
+    actual_model_id: str | None = None
 
 
 class RequestAttemptBudget:
@@ -202,14 +203,24 @@ class LLMClient:
         self,
         contents: str,
         response_schema: type[ResponseT],
+        *,
+        system_instruction: str | None = None,
+        max_attempts: int | None = None,
     ) -> GenerationResult[ResponseT]:
         """Return a validated Pydantic response using at most the configured attempts."""
         if not contents.strip():
             raise ValueError("contents must not be empty.")
+        if max_attempts is not None and (
+            not isinstance(max_attempts, int)
+            or isinstance(max_attempts, bool)
+            or max_attempts < 1
+        ):
+            raise ValueError("max_attempts must be a positive integer.")
 
         request_attempt_limit = min(
             self._max_total_attempts,
             self.attempt_budget.remaining,
+            max_attempts if max_attempts is not None else self._max_total_attempts,
         )
         if request_attempt_limit < 1:
             raise LLMClientError(
@@ -227,6 +238,7 @@ class LLMClient:
             response_mime_type="application/json",
             response_schema=response_schema,
             automatic_continuation=False,
+            system_instruction=system_instruction,
         )
 
         started_at = self._monotonic()
@@ -381,6 +393,7 @@ class LLMClient:
                 attempt_count=attempt_number,
                 fallback_used=fallback_used,
                 diagnostics=tuple(diagnostics),
+                actual_model_id=self._actual_model_id(response),
             )
 
         raise LLMClientError(
@@ -511,6 +524,12 @@ class LLMClient:
             ) from exc
 
         raise LLMClientError("Gemini returned no structured response.")
+
+    @staticmethod
+    def _actual_model_id(response: Any) -> str | None:
+        """Return provider-reported model metadata without substituting a request ID."""
+        actual_model_id = getattr(response, "model_version", None)
+        return str(actual_model_id) if actual_model_id is not None else None
 
     def close(self) -> None:
         """Release the SDK's underlying HTTP resources."""
