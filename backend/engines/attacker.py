@@ -6,6 +6,7 @@ import json
 import time
 from pathlib import Path
 from typing import Sequence
+from uuid import uuid4
 
 from core.llm_client import GenerationResult, LLMClient, LLMClientError
 from engines.prompt_validator import PromptQualityValidator
@@ -18,6 +19,7 @@ from schemas.prompt import (
     PromptDraftBatch,
     PromptGenerationReport,
     QualityStatus,
+    RequestDiagnostic,
     SeedQuestion,
     SemanticValidity,
 )
@@ -143,6 +145,7 @@ class AdversarialPromptGenerator:
         needs_review: list[AdversarialPrompt] = []
         seen: list[AdversarialPrompt] = []
         errors: list[str] = []
+        failed_request_diagnostics: list[RequestDiagnostic] = []
         regeneration_requests = 0
         budget_exhausted = False
 
@@ -185,6 +188,7 @@ class AdversarialPromptGenerator:
                     f"Generation failed ({exc.error_category}); "
                     f"HTTP status={exc.http_status_code}."
                 )
+                failed_request_diagnostics.extend(exc.diagnostics)
                 break
 
             batch = generation.response
@@ -254,6 +258,7 @@ class AdversarialPromptGenerator:
             complete=complete,
             budget_exhausted=budget_exhausted,
             errors=errors,
+            failed_request_diagnostics=failed_request_diagnostics,
         )
 
     @staticmethod
@@ -297,6 +302,7 @@ class AdversarialPromptGenerator:
         generation: GenerationResult[PromptDraftBatch],
     ) -> AdversarialPrompt:
         return AdversarialPrompt(
+            prompt_id=str(uuid4()),
             question_id=seed.question_id,
             category=seed.category,
             expected_answer=seed.expected_answer,

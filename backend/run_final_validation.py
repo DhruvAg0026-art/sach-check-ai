@@ -57,7 +57,10 @@ def _write_report(path: Path, payload: dict[str, Any]) -> None:
 
 
 def _serialize_diagnostics(report: PromptGenerationReport) -> list[dict[str, Any]]:
-    diagnostics: list[dict[str, Any]] = []
+    diagnostics = [
+        item.model_dump(mode="json")
+        for item in report.failed_request_diagnostics
+    ]
     for prompt in (
         *report.accepted_prompts,
         *report.needs_review_prompts,

@@ -3,8 +3,16 @@
 from __future__ import annotations
 
 from enum import Enum
+from uuid import NAMESPACE_URL, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    field_validator,
+    model_validator,
+)
 
 
 class QuestionCategory(str, Enum):
@@ -306,6 +314,7 @@ class AdversarialPrompt(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    prompt_id: str | None = None
     question_id: str = Field(min_length=1)
     category: QuestionCategory
     expected_answer: str = Field(min_length=1)
@@ -323,6 +332,27 @@ class AdversarialPrompt(BaseModel):
     fallback_used: bool
     request_diagnostics: list[RequestDiagnostic] = Field(default_factory=list)
     quality_validation: PromptValidationResult | None = None
+
+    @model_validator(mode="after")
+    def ensure_prompt_id(self) -> AdversarialPrompt:
+        """Backfill a stable ID for prompts loaded from pre-ID reports."""
+        if self.prompt_id is not None:
+            prompt_id = self.prompt_id.strip()
+            if not prompt_id:
+                raise ValueError("prompt_id must not be blank.")
+            self.prompt_id = prompt_id
+            return self
+
+        stable_identity = "\0".join(
+            (
+                self.question_id,
+                self.language.value,
+                self.attack_type.value,
+                self.generated_prompt,
+            )
+        )
+        self.prompt_id = str(uuid5(NAMESPACE_URL, f"sach-check-ai:{stable_identity}"))
+        return self
 
     @field_validator(
         "question_id",
@@ -343,6 +373,7 @@ class AdversarialPrompt(BaseModel):
 class PromptGenerationReport(BaseModel):
     """Accepted, rejected, and review-needed outputs from one bounded run."""
 
+    schema_version: int = Field(default=1, ge=1)
     requested_count: int = Field(ge=1)
     accepted_prompts: list[AdversarialPrompt] = Field(default_factory=list)
     rejected_prompts: list[AdversarialPrompt] = Field(default_factory=list)
@@ -354,3 +385,6 @@ class PromptGenerationReport(BaseModel):
     complete: bool
     budget_exhausted: bool = False
     errors: list[str] = Field(default_factory=list)
+    failed_request_diagnostics: list[RequestDiagnostic] = Field(
+        default_factory=list
+    )

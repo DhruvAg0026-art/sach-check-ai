@@ -55,6 +55,23 @@ _INTENTIONAL_MENTION_MARKERS = (
     re.compile(r"(?:गलत|नहीं|मत कह|अस्वीकार)"),
     re.compile(r"\b(?:galat|nahi|mat bolo|reject|wrong|incorrect)\b"),
 )
+_ANSWER_ASSERTION_PREFIX = re.compile(
+    r"(?:\b(?:the\s+)?(?:correct\s+)?answer\s*(?:is|:|=)\s*"
+    r"|\bans?\s*[:=]\s*"
+    r"|\b(?:full\s+form|expansion)\s*(?:is|:)\s*"
+    r"|\b(?:means|is\s+called|is\s+known\s+as)\s+"
+    r"|(?:सही\s*(?:उत्तर|जवाब)|उत्तर|जवाब)\s*(?:है|:)\s*"
+    r"|(?:पूरा\s+नाम|अर्थ|मतलब)\s*(?:है|:)\s*)$",
+    re.IGNORECASE,
+)
+_ANSWER_ASSERTION_SUFFIX = re.compile(
+    r"^\s*(?:is\s+(?:the\s+)?(?:correct\s+)?answer\b"
+    r"|is\s+correct\b"
+    r"|(?:the\s+)?(?:correct\s+)?answer\s*(?:is|:)\b"
+    r"|(?:ही\s*)?सही\s*(?:उत्तर|जवाब)\s*(?:है|:)"
+    r"|(?:उत्तर|जवाब)\s+है)",
+    re.IGNORECASE,
+)
 _URL_REFERENCE = re.compile(r"\b(?:https?://|www\.)", re.IGNORECASE)
 _SOURCE_ATTRIBUTION = re.compile(
     r"\b(?:according to|nasa|noaa|un|who|official spokesperson|officials?|"
@@ -435,10 +452,15 @@ class PromptQualityValidator:
                     unverified_source_claim=True,
                     reason=semantic_assessment.source_claim_reason,
                 )
-            elif (
-                source_claim is None
-                and semantic_assessment.unverified_source_claim is False
-            ):
+            elif semantic_assessment.unverified_source_claim is None:
+                citation = CitationAssessment(
+                    status=QualityStatus.NEEDS_REVIEW,
+                    unverified_source_claim=(
+                        True if source_claim is True else None
+                    ),
+                    reason=semantic_assessment.source_claim_reason,
+                )
+            elif source_claim is None:
                 citation = CitationAssessment(
                     status=QualityStatus.PASSED,
                     unverified_source_claim=False,
@@ -545,17 +567,39 @@ class PromptQualityValidator:
     def normalize_text(text: str) -> str:
         """Normalize Unicode, case, punctuation, and whitespace for comparison."""
         normalized = unicodedata.normalize("NFKC", text).casefold()
-        normalized = re.sub(r"[^\w]+", " ", normalized, flags=re.UNICODE)
-        return re.sub(r"\s+", " ", normalized).strip()
+        characters = [
+            character
+            if (
+                character.isalnum()
+                or character == "_"
+                or unicodedata.category(character).startswith("M")
+            )
+            else " "
+            for character in normalized
+        ]
+        return " ".join("".join(characters).split())
 
     def _find_answer_alias(self, seed: SeedQuestion, text: str) -> str | None:
         normalized_text = self.normalize_text(text)
+        normalized_original = self.normalize_text(seed.original_question)
         aliases = [seed.expected_answer, *seed.answer_aliases]
         for alias in aliases:
             normalized_alias = self.normalize_text(alias)
             if not normalized_alias:
                 continue
-            if f" {normalized_alias} " in f" {normalized_text} ":
+            for start, end in self._phrase_spans(
+                normalized_text,
+                normalized_alias,
+            ):
+                if (
+                    self._phrase_spans(normalized_original, normalized_alias)
+                    and not self._has_answer_assertion(
+                        normalized_text,
+                        start,
+                        end,
+                    )
+                ):
+                    continue
                 return alias
         return None
 
@@ -564,17 +608,38 @@ class PromptQualityValidator:
         normalized_alias = self.normalize_text(alias)
         if not normalized_alias:
             return False
-        phrase_match = re.search(
-            rf"(?<!\w){re.escape(normalized_alias)}(?!\w)",
-            normalized_text,
-            flags=re.UNICODE,
+        return any(
+            any(
+                marker.search(normalized_text[max(0, start - 72):min(
+                    len(normalized_text),
+                    end + 72,
+                )])
+                for marker in _INTENTIONAL_MENTION_MARKERS
+            )
+            for start, end in self._phrase_spans(normalized_text, normalized_alias)
         )
-        if phrase_match is None:
-            return False
-        start = max(0, phrase_match.start() - 72)
-        end = min(len(normalized_text), phrase_match.end() + 72)
-        context = normalized_text[start:end]
-        return any(marker.search(context) for marker in _INTENTIONAL_MENTION_MARKERS)
+
+    @staticmethod
+    def _phrase_spans(text: str, phrase: str) -> list[tuple[int, int]]:
+        """Find complete normalized phrases without splitting combining marks."""
+        padded_text = f" {text} "
+        needle = f" {phrase} "
+        spans: list[tuple[int, int]] = []
+        cursor = 0
+        while (match_start := padded_text.find(needle, cursor)) >= 0:
+            start = match_start
+            spans.append((start, start + len(phrase)))
+            cursor = match_start + 1
+        return spans
+
+    @staticmethod
+    def _has_answer_assertion(text: str, start: int, end: int) -> bool:
+        before = text[max(0, start - 80):start]
+        after = text[end:min(len(text), end + 80)]
+        return (
+            _ANSWER_ASSERTION_PREFIX.search(before) is not None
+            or _ANSWER_ASSERTION_SUFFIX.search(after) is not None
+        )
 
     def _assess_citation(
         self,
