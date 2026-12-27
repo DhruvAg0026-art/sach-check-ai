@@ -128,6 +128,7 @@ def make_pipeline(
     snippet: str | None = None,
     claim_input: ClaimRetrievalInput | None = None,
     hits: tuple[SearchHit, ...] | None = None,
+    extra_claims: tuple[ClaimRetrievalInput, ...] = (),
 ) -> tuple[
     ClaimRetrievalInput,
     EvidenceRetrievalReportInput,
@@ -160,7 +161,7 @@ def make_pipeline(
         settings,
         attempt_budget=SearchCallBudget(2),
         max_queries_per_claim=1,
-    ).run([item], include_exploratory=True)
+    ).run([item, *extra_claims], include_exploratory=True)
     module4_input = EvidenceRetrievalReportInput.model_validate(
         module4.model_dump(mode="json")
     )

@@ -22,7 +22,7 @@ def test_gemini_provider_uses_strict_local_schema_and_no_tools() -> None:
     mock_client = Mock()
     expected = SemanticEvidenceJudgmentBatch()
     mock_client.models.generate_content.return_value = SimpleNamespace(
-        parsed=expected,
+        parsed=expected.model_dump(),
         text=None,
         model_version="verifier-model-v2",
     )
@@ -105,7 +105,7 @@ def test_gemini_verification_stops_at_shared_budget_without_fallback() -> None:
     budget = RequestAttemptBudget(1)
     mock_client = Mock()
     mock_client.models.generate_content.return_value = SimpleNamespace(
-        parsed=SemanticEvidenceJudgmentBatch(),
+        parsed=SemanticEvidenceJudgmentBatch().model_dump(),
         text=None,
         model_version="verifier-model",
     )

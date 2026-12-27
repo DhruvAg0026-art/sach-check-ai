@@ -314,6 +314,8 @@ class EvidenceVerificationEngine:
             )
             if self.output_path is not None:
                 write_verification_report_atomic(report, self.output_path)
+            if result.provider_error_category == "permanent_api_error":
+                break
         report.api_attempts_used = self.attempt_budget.attempts_used
         report.api_attempts_remaining = self.attempt_budget.remaining
         report.total_request_latency_seconds = sum(

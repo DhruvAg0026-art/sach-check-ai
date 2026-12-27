@@ -195,8 +195,8 @@ attempt budget. Automated quality outcomes do not verify factual claims;
   Retrieved instructions remain untrusted input. Conflict categories expose
   temporal, jurisdictional, applicability, duplicate, and quantitative
   differences without majority voting or automatic conflict resolution.
-- Module 6 offline suite: **224 passed** (206 before Module 6; 18 new tests).
-  The live verifier smoke test stopped on the first Gemini request (HTTP 400).
+- Module 6 offline suite: **235 passed** (224 before the schema fix).
+  Both live retest requests completed. Both claims remain `not_verified`.
 
 ### Latest live calibration
 
@@ -362,15 +362,31 @@ so those records cannot meet that gate. A local text overlay can support
 additional review but is explicitly unauthenticated and cannot establish the
 authenticity of a website or its content.
 
-The current offline suite has **224 passing tests** (206 before Module 6).
-The live smoke run requested `gemini-3.5-flash-lite` using saved inputs.
+The initial live smoke run requested `gemini-3.5-flash-lite` using saved inputs.
 Gemini rejected the response schema because it produced too many constraint
 states (permanent HTTP 400). The run stopped after one of two allowed attempts,
 without retries, fallback, Tavily, target or attacker calls. The second claim
 was skipped. The partial `generated_verifications/module6_live_smoke.json`
 records a provisional `unverifiable` and final `not_verified` result.
-No model judgment or citation was returned. Live validation remains blocked
-and this run establishes no factual accuracy.
+No model judgment or citation was returned in that run.
+
+The verifier now sends short per-request references and six required strings
+per judgment (reference, relationship, quote, explanation, date and jurisdiction).
+Python resolves references, checks enum values and lengths, and derives citation
+offsets. Google GenAI 3.12.0 serialized the response schema to 465 bytes of
+compact JSON, down from 1,388. These measurements describe the SDK request,
+not a provider limit. A permanent API error stops the batch after saving progress.
+
+The separate `generated_verifications/module6_live_retest.json` used two
+`gemini-3.5-flash-lite` attempts (3.438 seconds total), without retries,
+fallback, new searches or upstream generation. The English baseline returned
+five support judgments, four uniquely grounded and one ambiguous. The Hindi
+adversarial claim returned one grounded support judgment. Four omitted
+judgments defaulted to insufficient information. All five unique citations
+triggered incomplete-context review because they came from snippets.
+Both provisional results were `supported`. Both remain exploratory,
+benchmark-ineligible and `not_verified`. This run measures API compatibility
+and citation handling. It establishes no factual accuracy.
 
 ### Planned
 
