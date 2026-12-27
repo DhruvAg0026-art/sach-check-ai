@@ -318,6 +318,10 @@ class SourceCredibilityAssessmentEngine:
             warnings.append(
                 "Provider search snippets are not verified quotations from the original page."
             )
+        if evidence.source_content_origin == "local_document":
+            warnings.append(
+                "Locally attached source text is untrusted and has not been authenticated as the original page."
+            )
         if identity.registry_review_status is RegistryReviewStatus.PENDING_REVIEW:
             warnings.append(
                 "The matching registry entry is pending review and is not an independent ownership verification."
@@ -650,10 +654,16 @@ class SourceCredibilityAssessmentEngine:
             and evidence.verification_method
             and evidence.verification_provenance
             and evidence.raw_content
+            and evidence.source_content_origin != "local_document"
         ):
             completeness = EvidenceCompletenessStatus.ORIGINAL_SOURCE_VERIFIED
             completeness_reason = (
                 "Upstream metadata reports original-source verification with a method and provenance; this engine has not revalidated that process."
+            )
+        elif evidence.raw_content and evidence.source_content_origin == "local_document":
+            completeness = EvidenceCompletenessStatus.LOCAL_DOCUMENT_CONTENT
+            completeness_reason = (
+                "A local source document was attached for review; its relationship to the cited URL is unverified."
             )
         elif evidence.raw_content:
             completeness = EvidenceCompletenessStatus.PROVIDER_RAW_CONTENT
@@ -679,6 +689,8 @@ class SourceCredibilityAssessmentEngine:
                 supporting_metadata={
                     "content_status": completeness.value,
                     "source_content_type": evidence.source_content_type,
+                    "source_content_origin": evidence.source_content_origin,
+                    "local_document_id": evidence.local_document_id,
                     "original_source_verified": evidence.original_source_verified,
                     "verification_authorized": evidence.verification_authorized,
                     "verification_method": evidence.verification_method,
@@ -746,6 +758,7 @@ class SourceCredibilityAssessmentEngine:
             and bool(evidence.verification_method)
             and bool(evidence.verification_provenance)
             and bool(evidence.raw_content)
+            and evidence.source_content_origin != "local_document"
         )
         subject_signal = dimension_map[
             AssessmentDimension.SUBJECT_MATTER_RELEVANCE
@@ -785,6 +798,7 @@ class SourceCredibilityAssessmentEngine:
             )
         if (
             evidence.raw_content
+            and evidence.source_content_origin != "local_document"
             and relationship_known
             and attribution_available
             and subject_signal

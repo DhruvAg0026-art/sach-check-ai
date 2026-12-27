@@ -41,7 +41,7 @@ flowchart LR
     T --> C[Source-grounded claim extraction]
     C --> ER[Evidence retrieval]
     ER --> SC[Source-quality assessment]
-    SC -. planned .-> V[Evidence conflict review and verification]
+    SC --> V[Evidence conflict review and verification]
     V -. planned .-> F[Answer repair]
 ```
 
@@ -178,6 +178,25 @@ attempt budget. Automated quality outcomes do not verify factual claims;
   experimental status, and target model identity.
 - Both modules have offline provider/test paths and make no Gemini calls in
   offline tests. Generated evidence and assessment reports are Git-ignored.
+- Module 6 adds deterministic citation validation, source-span checks,
+  source-quality-aware conflict classification, and a mockable bounded
+  verification provider. It reuses saved Module 3–5 reports and makes no
+  search or target-model calls.
+- Model-returned evidence IDs and quotations are validated against the
+  selected records. A provisional relationship is not a factual verdict:
+  the final verdict remains `not_verified` unless strict source, claim-review,
+  citation, and provenance requirements are satisfied.
+- The verifier preserves extraction review, grounding, experimental status,
+  target-model identity, attacker-model identity, and upstream execution
+  provenance. Exploratory and identity-mismatched records are not promoted to
+  benchmark eligibility.
+- Optional local source text is an unauthenticated overlay for re-running
+  Module 5 assessments; it does not fetch a URL or establish page authenticity.
+  Retrieved instructions remain untrusted input. Conflict categories expose
+  temporal, jurisdictional, applicability, duplicate, and quantitative
+  differences without majority voting or automatic conflict resolution.
+- Module 6 offline suite: **224 passed** (206 before Module 6; 18 new tests).
+  The live verifier smoke test stopped on the first Gemini request (HTTP 400).
 
 ### Latest live calibration
 
@@ -319,9 +338,43 @@ website authenticity, or the reliability of a claim. This assessment does not
 fetch pages, resolve conflicting evidence, or promote exploratory evidence
 into benchmark-eligible evidence.
 
+### Module 6 factual verification and conflict review
+
+The verifier consumes the saved Module 3 claims, Module 4 retrieval results,
+and Module 5 source assessments without changing those files or issuing new
+searches. Its provider is mockable for offline tests; the optional Gemini
+provider has a separate `VERIFIER_MODEL`, bounded attempt and timeout settings,
+and no model fallback. It does not silently inherit `GEMINI_MODEL`.
+
+Evidence IDs returned by the verifier must belong to the selected evidence
+set. Citations are checked as exact substrings of the recorded provider
+content, with offsets and content hashes retained. Search snippets stay
+identified as snippets and are not treated as original-page quotations.
+Deterministic conflict review records date, jurisdiction, applicability,
+duplicate-origin, and quantitative conflicts; differing scope is not collapsed
+into a simple majority or a factual resolution.
+
+The final factual status remains `not_verified` unless the complete strict
+gate is met, including reviewed claim provenance and citations, suitable
+source-quality metadata, and authorized original-source content. The saved
+Module 4 dataset is snippet-only, and the Module 5 registry is pending review,
+so those records cannot meet that gate. A local text overlay can support
+additional review but is explicitly unauthenticated and cannot establish the
+authenticity of a website or its content.
+
+The current offline suite has **224 passing tests** (206 before Module 6).
+The live smoke run requested `gemini-3.5-flash-lite` using saved inputs.
+Gemini rejected the response schema because it produced too many constraint
+states (permanent HTTP 400). The run stopped after one of two allowed attempts,
+without retries, fallback, Tavily, target or attacker calls. The second claim
+was skipped. The partial `generated_verifications/module6_live_smoke.json`
+records a provisional `unverifiable` and final `not_verified` result.
+No model judgment or citation was returned. Live validation remains blocked
+and this run establishes no factual accuracy.
+
 ### Planned
 
-- Factual claim verification, source conflict resolution, and answer repair.
+- Complete source conflict resolution and answer repair.
 - Before/after scoring after reviewed ground truth and downstream modules exist.
 - Larger curated seed sets, benchmark runs, and measured performance results.
 - User interface, persistent database, and deployment.
@@ -619,8 +672,11 @@ test brings the combined total to **206 passing tests**. Python compilation,
   review. Domain matches do not verify ownership; unknown domains are not
   treated as false or untrustworthy. Independence can remain unknown when the
   available metadata cannot establish a relationship.
-- Factual claim verification, full source conflict resolution, and answer
-  repair are not implemented. Every assessment retains `not_verified`.
+- Module 6's deterministic conflict review is not complete conflict
+  resolution. Its provisional model judgments may be wrong, and current
+  snippet-only, review-pending evidence remains `not_verified`.
+- Answer repair, benchmark scoring, and attack-effectiveness measurement are
+  not implemented.
 - Seed evidence and semantic validity require human review; a reachable URL or
   supporting passage alone is not treated as verified ground truth.
 - Provider model access, service behavior, rate limits, and cost can change.
