@@ -22,6 +22,7 @@ dist/
 **/generated_prompts/
 **/generated_results/
 **/generated_claims/
+**/generated_evidence/
 logs/
 **/logs/
 *.log

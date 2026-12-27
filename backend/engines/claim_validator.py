@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from uuid import NAMESPACE_URL, uuid5
 from collections.abc import Sequence
+from dataclasses import dataclass
+from uuid import NAMESPACE_URL, uuid5
 
 from engines.prompt_validator import PromptQualityValidator
 from schemas.claim import (
     ClaimAssertionType,
     ClaimDraft,
+    ClaimExtractionReport,
     ClaimExtractionModelMetadata,
     ClaimFactCheckability,
     ClaimLanguage,
@@ -66,6 +68,135 @@ _REJECTED_PREMISE_PATTERNS = (
         re.IGNORECASE,
     ),
 )
+_MARKDOWN_EMPHASIS = re.compile(
+    r"(?<!\w)(?P<delimiter>\*\*|__|\*|_)(?=\S)"
+    r"(?P<content>[^\r\n]+?\S)(?P=delimiter)(?!\w)"
+)
+
+
+@dataclass(frozen=True)
+class _FormattingSpan:
+    projected_start: int
+    projected_end: int
+    raw_start: int
+    raw_end: int
+
+
+@dataclass(frozen=True)
+class _SourceSpanMatch:
+    status: ClaimSourceSpanStatus
+    start: int | None = None
+    end: int | None = None
+    raw_span: str | None = None
+
+
+def _markdown_projection(
+    text: str,
+) -> tuple[str, list[int], list[_FormattingSpan]]:
+    """Remove only unambiguous inline emphasis delimiters and retain offsets."""
+    projected: list[str] = []
+    source_positions: list[int] = []
+    formatting_spans: list[_FormattingSpan] = []
+    cursor = 0
+
+    def append_raw(start: int, end: int) -> None:
+        projected.extend(text[start:end])
+        source_positions.extend(range(start, end))
+
+    for match in _MARKDOWN_EMPHASIS.finditer(text):
+        if match.start() < cursor:
+            continue
+        append_raw(cursor, match.start())
+        content = match.group("content")
+        if "*" in content or "_" in content:
+            append_raw(match.start(), match.end())
+        else:
+            projected_start = len(projected)
+            projected.extend(content)
+            source_positions.extend(
+                range(match.start("content"), match.end("content"))
+            )
+            formatting_spans.append(
+                _FormattingSpan(
+                    projected_start=projected_start,
+                    projected_end=len(projected),
+                    raw_start=match.start(),
+                    raw_end=match.end(),
+                )
+            )
+        cursor = match.end()
+
+    append_raw(cursor, len(text))
+    return "".join(projected), source_positions, formatting_spans
+
+
+def _match_source_quote(response_text: str, quote: str) -> _SourceSpanMatch:
+    exact_occurrences = _quote_occurrences(response_text, quote)
+    if len(exact_occurrences) == 1:
+        start = exact_occurrences[0]
+        end = start + len(quote)
+        return _SourceSpanMatch(
+            ClaimSourceSpanStatus.EXACT,
+            start,
+            end,
+            response_text[start:end],
+        )
+    if exact_occurrences:
+        return _SourceSpanMatch(ClaimSourceSpanStatus.AMBIGUOUS)
+
+    projected_source, source_positions, formatting_spans = _markdown_projection(
+        response_text
+    )
+    projected_quote, _, _ = _markdown_projection(quote)
+    if not projected_quote:
+        return _SourceSpanMatch(ClaimSourceSpanStatus.NOT_FOUND)
+    projected_occurrences = _quote_occurrences(projected_source, projected_quote)
+    if len(projected_occurrences) != 1:
+        status = (
+            ClaimSourceSpanStatus.AMBIGUOUS
+            if projected_occurrences
+            else ClaimSourceSpanStatus.NOT_FOUND
+        )
+        return _SourceSpanMatch(status)
+
+    projected_start = projected_occurrences[0]
+    projected_end = projected_start + len(projected_quote)
+    for formatting_span in formatting_spans:
+        overlaps = (
+            projected_start < formatting_span.projected_end
+            and formatting_span.projected_start < projected_end
+        )
+        fully_included = (
+            projected_start <= formatting_span.projected_start
+            and formatting_span.projected_end <= projected_end
+        )
+        if overlaps and not fully_included:
+            return _SourceSpanMatch(ClaimSourceSpanStatus.NOT_FOUND)
+
+    start = source_positions[projected_start]
+    end = source_positions[projected_end - 1] + 1
+    for formatting_span in formatting_spans:
+        if (
+            formatting_span.projected_start == projected_start
+            and formatting_span.projected_end <= projected_end
+        ):
+            start = formatting_span.raw_start
+        if (
+            formatting_span.projected_end == projected_end
+            and formatting_span.projected_start >= projected_start
+        ):
+            end = formatting_span.raw_end
+
+    raw_span = response_text[start:end]
+    raw_projection, _, _ = _markdown_projection(raw_span)
+    if raw_projection != projected_quote:
+        return _SourceSpanMatch(ClaimSourceSpanStatus.NOT_FOUND)
+    return _SourceSpanMatch(
+        ClaimSourceSpanStatus.FORMATTING_ALIGNED,
+        start,
+        end,
+        raw_span,
+    )
 
 
 def detect_claim_language(text: str) -> ClaimLanguage:
@@ -171,22 +302,14 @@ class ClaimQualityValidator:
         seen: dict[tuple[str, ClaimAssertionType, str], list[int]] = {}
         spans: list[tuple[int, int, int]] = []
         for index, draft in enumerate(drafts):
-            occurrences = _quote_occurrences(response_text, draft.source_quote)
-            if len(occurrences) == 1:
-                start = occurrences[0]
-                end = start + len(draft.source_quote)
-                span_status = ClaimSourceSpanStatus.EXACT
-                span_valid = True
-            elif occurrences:
-                start = None
-                end = None
-                span_status = ClaimSourceSpanStatus.AMBIGUOUS
-                span_valid = False
-            else:
-                start = None
-                end = None
-                span_status = ClaimSourceSpanStatus.NOT_FOUND
-                span_valid = False
+            source_match = _match_source_quote(
+                response_text,
+                draft.source_quote,
+            )
+            start = source_match.start
+            end = source_match.end
+            span_status = source_match.status
+            span_valid = start is not None and end is not None
 
             issues: list[str] = []
             if span_status is ClaimSourceSpanStatus.AMBIGUOUS:
@@ -195,6 +318,11 @@ class ClaimQualityValidator:
                 )
             elif span_status is ClaimSourceSpanStatus.NOT_FOUND:
                 issues.append("Supporting quote does not occur in the raw response.")
+            elif span_status is ClaimSourceSpanStatus.FORMATTING_ALIGNED:
+                issues.append(
+                    "Supporting quote was aligned after removing paired Markdown "
+                    "emphasis markers; review the raw span."
+                )
 
             normalized_quote = PromptQualityValidator.normalize_text(
                 draft.source_quote
@@ -375,6 +503,7 @@ class ClaimQualityValidator:
                     seed_id=source_provenance.seed_id,
                     prompt_id=source_provenance.prompt_id,
                     source_quote=draft.source_quote,
+                    source_raw_span=source_match.raw_span,
                     source_start_offset=start,
                     source_end_offset=end,
                     source_span_status=span_status,
@@ -409,3 +538,64 @@ class ClaimQualityValidator:
                 )
             )
         return claims
+
+
+def revalidate_claim_extraction_report(
+    report: ClaimExtractionReport,
+) -> ClaimExtractionReport:
+    """Recompute local claim spans without changing report or claim identifiers."""
+    validator = ClaimQualityValidator()
+    revalidated_results = []
+    for result in report.results:
+        if result.source_text is None or not result.claims:
+            revalidated_results.append(result)
+            continue
+        drafts = [
+            ClaimDraft(
+                source_quote=claim.source_quote,
+                claim_text=claim.claim_text,
+                normalized_english_claim=claim.normalized_english_claim,
+                claim_language=claim.claim_language,
+                category=claim.category,
+                entities=claim.entities,
+                date_mentions=claim.date_mentions,
+                temporal_scope=claim.temporal_scope,
+                location_scope=claim.location_scope,
+                polarity=claim.polarity,
+                assertion_type=claim.assertion_type,
+                attribution=claim.attribution,
+                applicability_qualifiers=claim.applicability_qualifiers,
+                fact_checkability=claim.fact_checkability,
+            )
+            for claim in result.claims
+        ]
+        aligned_claims = validator.validate(
+            result.source_text,
+            drafts,
+            source_provenance=result.source_provenance,
+            extraction_model=result.extraction_model,
+        )
+        claims = [
+            aligned.model_copy(
+                update={
+                    "claim_id": previous.claim_id,
+                    "review_status": (
+                        previous.review_status
+                        if previous.review_status
+                        in {
+                            ClaimReviewStatus.NEEDS_REVIEW,
+                            ClaimReviewStatus.REVIEWED,
+                        }
+                        and aligned.review_status is ClaimReviewStatus.PENDING_REVIEW
+                        else aligned.review_status
+                    ),
+                }
+            )
+            for previous, aligned in zip(
+                result.claims,
+                aligned_claims,
+                strict=True,
+            )
+        ]
+        revalidated_results.append(result.model_copy(update={"claims": claims}))
+    return report.model_copy(update={"results": revalidated_results})
