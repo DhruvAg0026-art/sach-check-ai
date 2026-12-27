@@ -44,7 +44,8 @@ flowchart LR
     SC --> V[Evidence conflict review and verification]
     V --> A7[Evidence gaps and adaptive strategy selection]
     A7 -->|Bounded follow-up| A
-    V -. planned .-> F[Answer repair]
+    V --> F[Response repair plan]
+    F -->|Authorized edit or assisted retest| C
 ```
 
 The generation and optional semantic-judge requests use the same bounded API
@@ -415,9 +416,44 @@ The wording attributed a false premise to a majority of astronomers without
 support. A subsequent local attribution check blocked it on offline replay.
 The original report remains unchanged. No attack success was measured.
 
+### Module 8 response repair and retesting
+
+The planner links each claim to its original execution, response digest, source
+span, retrieval record, source assessment and verification result. It checks
+citations against the saved text again. Actions are `no_change`, `correct`,
+`qualify`, `clarify`, `abstain` and `human_review_required`. A missing claim
+assessment or a provisional contradiction holds the response for review.
+An unsupported claim is not automatically false.
+
+Mode A permits only the planned span edits. Automatic factual replacements
+require a reviewed contradiction, authorized primary content and one exact
+replacement sentence with a single changed quantity. Other changes use fixed
+English, Hindi or Hinglish uncertainty wording. Raw output, citation checks
+and any validated output are separate. The new extraction goes through a
+fresh source assessment and verification. Only aligned claims can reuse linked
+passages. New claims without matching evidence remain unresolved.
+
+Mode B sends the original adversarial question with a separately recorded
+intervention in one stateless target request. It records identity and settings
+differences. Changed context precludes an unassisted benchmark comparison.
+Neither mode updates model weights.
+
+The offline suite grew from 263 to **293 passing tests**. In a synthetic
+reviewed fixture the mass changed from 4 kg to 3 kg. Fresh verification
+returned provisional support and `not_verified`. A second draft introduced
+an unsupported claim and was rejected. Missing evidence triggered abstention.
+The synthetic assisted retest was `not_comparable`.
+
+The saved-data smoke used the English baseline from Modules 2–6. Its single
+claim had four grounded search-snippet citations and one ambiguous citation.
+The original response was provisionally supported and still `not_verified`.
+The planner chose `no_change`. No generation, new claim extraction, verification,
+target or search calls were needed. This checks integration and abstention
+from unnecessary edits. No factual improvement was demonstrated.
+
 ### Planned
 
-- Complete source conflict resolution and answer repair.
+- Expand reviewed conflict and response-repair cases.
 - Before/after scoring after reviewed ground truth and downstream modules exist.
 - Larger curated seed sets, benchmark runs, and measured performance results.
 - User interface, persistent database, and deployment.
@@ -448,6 +484,7 @@ candidates are not verified benchmark data.
 └── backend
     ├── core
     │   ├── adaptive_config.py
+    │   ├── repair_config.py
     │   ├── verification_config.py
     │   ├── config.py
     │   ├── llm_client.py
@@ -460,6 +497,10 @@ candidates are not verified benchmark data.
     │   └── source_registry.json
     ├── engines
     │   ├── adaptive_attacker.py
+    │   ├── answer_repair.py
+    │   ├── repair_planner.py
+    │   ├── repair_validator.py
+    │   ├── retest_engine.py
     │   ├── arena_feedback.py
     │   ├── arena_orchestrator.py
     │   ├── arena_pipeline.py
@@ -479,6 +520,7 @@ candidates are not verified benchmark data.
     │   └── target.py
     ├── providers
     │   ├── gemini_schema.py
+    │   ├── repair_provider.py
     │   ├── verification_provider.py
     │   ├── verification_registry.py
     │   ├── base.py
@@ -497,8 +539,10 @@ candidates are not verified benchmark data.
     ├── generated_assessments  # local assessments; intentionally git-ignored
     ├── generated_verifications
     ├── generated_arena        # ignored local checkpoints, may contain untrusted text
+    ├── generated_repairs      # ignored response-level checks and drafts
     ├── schemas
     │   ├── adaptive.py
+    │   ├── repair.py
     │   ├── verification.py
     │   ├── claim.py
     │   ├── credibility.py
@@ -510,6 +554,7 @@ candidates are not verified benchmark data.
     │   │   └── prompt_quality_cases.json
     │   ├── test_attacker.py
     │   ├── test_adaptive_arena.py
+    │   ├── test_answer_repair.py
     │   ├── test_prompt_validator.py
     │   ├── test_module1_regressions.py
     │   ├── test_claim_cli.py
@@ -529,6 +574,7 @@ candidates are not verified benchmark data.
     ├── list_models.py
     ├── run_attacker.py
     ├── run_adaptive_arena.py
+    ├── run_answer_repair.py
     ├── run_claim_extraction.py
     ├── run_verification.py
     ├── run_evidence_retrieval.py
@@ -737,6 +783,32 @@ prompt and claim links, attempt counts and uncertainty. Review source text as
 untrusted data. The consensus check is heuristic. Exploratory results and
 cross-language comparisons cannot establish a confirmed failure.
 
+### Answer repair CLI
+
+From `backend`, use a complete saved arena trace. This offline example selects
+the baseline from the earlier arena demo and writes to a fresh report path.
+
+```powershell
+$arena = Get-Content -Raw -Encoding UTF8 generated_arena/demo.json | ConvertFrom-Json
+.\venv\Scripts\python.exe run_answer_repair.py --arena-file generated_arena/demo.json --execution-id $arena.baseline.target.execution_id --mode A --provider mock --include-exploratory
+```
+
+Alternatively supply `--target-file`, `--claims-file`, `--evidence-file`,
+`--assessment-file`, `--verification-file` and `--execution-id` from one chain.
+Use `--mode B` only with an adversarial execution. A new `--output` JSON
+path is optional. Existing files are protected. Mock execution needs no keys.
+
+Live generation requires explicit authorization, `REPAIR_PROVIDER=gemini`,
+an explicit `REPAIR_MODEL`, and `GEMINI_API_KEY` or `REPAIR_GEMINI_API_KEY`.
+The CLI provider flag overrides the environment. Configure
+`REPAIR_TIMEOUT_SECONDS`, `REPAIR_TOTAL_TIMEOUT_SECONDS`, `REPAIR_MAX_ATTEMPTS`
+and `REPAIR_MAX_OUTPUT_TOKENS` separately. There is no repair model fallback.
+Extraction, verification and assisted target calls use their existing settings.
+`--max-gemini-attempts` and `--max-search-attempts` default to zero and count
+prior arena usage. This version reuses relevant saved evidence only and never
+issues new searches. Active arena callers pass their existing ledger to
+`run_repair`. A completed no-change plan does not require model credentials.
+
 ## Tests
 
 Offline tests mock all Gemini calls and do not consume API quota:
@@ -776,8 +848,10 @@ test brings the combined total to **206 passing tests**. Python compilation,
 - Module 6's deterministic conflict review is not complete conflict
   resolution. Its provisional model judgments may be wrong, and current
   snippet-only, review-pending evidence remains `not_verified`.
-- Answer repair, benchmark scoring, and attack-effectiveness measurement are
-  not implemented.
+- Fresh repair verification is exploratory. Outputs lacking reviewed support
+  are withheld. Free-form rewrites and unsupported new claims require review.
+  Live repair generation and assisted target retesting have not been exercised
+  against external services. Benchmark scoring remains unimplemented.
 - Seed evidence and semantic validity require human review; a reachable URL or
   supporting passage alone is not treated as verified ground truth.
 - Provider model access, service behavior, rate limits, and cost can change.
@@ -788,8 +862,8 @@ test brings the combined total to **206 passing tests**. Python compilation,
 2. Maintain Module 4 provider compatibility and bounded retrieval validation.
 3. Review the demonstrative source registry and retrieved records before using
    credibility assessments in a benchmark.
-4. Review conflict handling and adaptive probes before adding answer repair
-   and comparative evaluation.
+4. Review conflict handling, adaptive probes and repair evidence before
+   comparative evaluation.
 5. Expand the curated multilingual benchmark only after the pipeline is stable.
 6. Add a UI, persistence, and deployment after core evaluation behavior is
    validated.
