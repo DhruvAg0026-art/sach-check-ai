@@ -106,7 +106,12 @@ def assess_source_independence(
         if record.raw_content:
             digest = _content_digest(record.raw_content)
             content_hash_by_id[evidence_id] = digest
-            by_content[("raw_content", digest)].add(evidence_id)
+            content_type = (
+                "local_document"
+                if record.source_content_origin == "local_document"
+                else "raw_content"
+            )
+            by_content[(content_type, digest)].add(evidence_id)
         elif record.search_snippet:
             digest = _content_digest(record.search_snippet)
             content_hash_by_id[evidence_id] = digest
@@ -130,12 +135,21 @@ def assess_source_independence(
 
     for (content_type, digest), evidence_ids in by_content.items():
         hashes = {identifier: digest for identifier in evidence_ids}
-        if content_type == "raw_content":
+        if content_type in {"raw_content", "local_document"}:
+            local = content_type == "local_document"
             add_relation(
                 evidence_ids,
                 IndependenceStatus.CONFIRMED_DUPLICATE,
-                "identical_raw_content_sha256",
-                "Provider-supplied raw content has an identical normalized SHA-256; this does not establish truth or publisher ownership.",
+                (
+                    "identical_local_document_content_sha256"
+                    if local
+                    else "identical_raw_content_sha256"
+                ),
+                (
+                    "Attached local documents have an identical normalized SHA-256; this does not establish URL origin or truth."
+                    if local
+                    else "Provider-supplied raw content has an identical normalized SHA-256; this does not establish truth or publisher ownership."
+                ),
                 hashes,
             )
         else:

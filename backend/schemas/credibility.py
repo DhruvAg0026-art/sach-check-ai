@@ -84,6 +84,7 @@ class IndependenceStatus(str, Enum):
 class EvidenceCompletenessStatus(str, Enum):
     SEARCH_SNIPPET = "search_snippet"
     PROVIDER_RAW_CONTENT = "provider_raw_content"
+    LOCAL_DOCUMENT_CONTENT = "local_document_content"
     ORIGINAL_SOURCE_VERIFIED = "original_source_verified"
     UNAVAILABLE = "unavailable"
 
@@ -189,6 +190,10 @@ class EvidenceRecordInput(BaseModel):
     search_snippet: str | None = None
     raw_content: str | None = None
     source_content_type: str
+    source_content_origin: Literal["search_provider", "local_document"] = (
+        "search_provider"
+    )
+    local_document_id: str | None = None
     provider_relevance_score: float | None = None
     publication_date: str | None = None
     retrieved_at_utc: datetime | None = None
@@ -272,6 +277,7 @@ class UpstreamSourceProvenanceSnapshot(BaseModel):
     execution_id: str | None = None
     seed_id: str | None = None
     prompt_id: str | None = None
+    attacker_model_id: str | None = None
     execution_type: str | None = None
     response_language: str | None = None
     target_provider: str | None = None

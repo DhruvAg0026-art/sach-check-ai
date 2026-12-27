@@ -12,26 +12,14 @@ from core.llm_client import (
     LLMClientError,
     RequestAttemptBudget,
 )
+from providers.gemini_schema import gemini_provider_schema
 from schemas.claim import ClaimDraftBatch
 from schemas.prompt import RequestDiagnostic
 
 
 def gemini_claim_draft_schema() -> dict[str, Any]:
     """Build the Gemini wire schema while keeping strict Pydantic validation local."""
-    schema = ClaimDraftBatch.model_json_schema()
-
-    def remove_false_additional_properties(value: object) -> None:
-        if isinstance(value, dict):
-            if value.get("additionalProperties") is False:
-                del value["additionalProperties"]
-            for nested in value.values():
-                remove_false_additional_properties(nested)
-        elif isinstance(value, list):
-            for nested in value:
-                remove_false_additional_properties(nested)
-
-    remove_false_additional_properties(schema)
-    return schema
+    return gemini_provider_schema(ClaimDraftBatch)
 
 
 EXTRACTION_SYSTEM_INSTRUCTION = (

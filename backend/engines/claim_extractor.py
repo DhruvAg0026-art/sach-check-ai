@@ -348,6 +348,14 @@ class ClaimExtractionEngine:
             execution_id=execution.execution_id,
             seed_id=execution.seed_id,
             prompt_id=execution.adversarial_prompt_id,
+            attacker_model_id=(
+                experiment.attacker_model_id
+                or (
+                    prompt_provenance.generator_model_id
+                    if prompt_provenance is not None
+                    else None
+                )
+            ),
             execution_type=execution.execution_type,
             response_language=execution.language,
             target_provider=execution.provider,

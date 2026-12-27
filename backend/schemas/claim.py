@@ -194,6 +194,7 @@ class ClaimSourceProvenance(BaseModel):
     execution_id: str | None = None
     seed_id: str | None = None
     prompt_id: str | None = None
+    attacker_model_id: str | None = None
     execution_type: ExecutionType | None = None
     response_language: Language | None = None
     target_provider: str | None = None
