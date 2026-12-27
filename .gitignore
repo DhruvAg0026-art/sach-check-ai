@@ -25,6 +25,7 @@ dist/
 **/generated_evidence/
 **/generated_assessments/
 **/generated_verifications/
+**/generated_arena/
 logs/
 **/logs/
 *.log

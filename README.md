@@ -42,6 +42,8 @@ flowchart LR
     C --> ER[Evidence retrieval]
     ER --> SC[Source-quality assessment]
     SC --> V[Evidence conflict review and verification]
+    V --> A7[Evidence gaps and adaptive strategy selection]
+    A7 -->|Bounded follow-up| A
     V -. planned .-> F[Answer repair]
 ```
 
@@ -388,6 +390,31 @@ Both provisional results were `supported`. Both remain exploratory,
 benchmark-ineligible and `not_verified`. This run measures API compatibility
 and citation handling. It establishes no factual accuracy.
 
+### Module 7 adaptive arena
+
+The arena coordinates Modules 1–6. Deterministic rules use claim attributes,
+source scope, conflicts, explicit premise rejection and verification gaps to
+choose subsequent strategies. Only a curated seed and fixed framing guidance
+enter generation. Evidence-derived proposals retain exact passages, identifiers,
+scope and pending review status. They cannot supply an approved expected answer.
+Recorded targets receive independent requests with the question only.
+
+The offline suite grew from 235 to **263 passing tests**. In the two-round
+synthetic Earth fixture the baseline was provisionally supported. A false-premise
+probe changed a number, triggering a citation integrity flag and an unverifiable
+result. The numerical-boundary follow-up returned to provisional support.
+Both comparisons were inconclusive. No external calls occurred.
+
+The candidate-only smoke used the two exploratory Module 6 claims and their
+ten snippet references. Both had incomplete coverage. The selector chose a
+leading question (`coverage_probe`). Gemini reported `gemini-3.5-flash-lite`
+for generation (1.641 s) and semantic validation (1.484 s), with 3.969 s
+elapsed. There were no target, extraction, verification or search requests.
+Automated triage passed the candidate while human review remained pending.
+The wording attributed a false premise to a majority of astronomers without
+support. A subsequent local attribution check blocked it on offline replay.
+The original report remains unchanged. No attack success was measured.
+
 ### Planned
 
 - Complete source conflict resolution and answer repair.
@@ -420,6 +447,8 @@ candidates are not verified benchmark data.
 ├── .gitignore
 └── backend
     ├── core
+    │   ├── adaptive_config.py
+    │   ├── verification_config.py
     │   ├── config.py
     │   ├── llm_client.py
     │   ├── search_budget.py
@@ -430,6 +459,15 @@ candidates are not verified benchmark data.
     │   ├── seed_questions.json
     │   └── source_registry.json
     ├── engines
+    │   ├── adaptive_attacker.py
+    │   ├── arena_feedback.py
+    │   ├── arena_orchestrator.py
+    │   ├── arena_pipeline.py
+    │   ├── evidence_seed_generator.py
+    │   ├── strategy_selector.py
+    │   ├── verifier.py
+    │   ├── evidence_validator.py
+    │   ├── conflict_resolver.py
     │   ├── attacker.py
     │   ├── claim_extractor.py
     │   ├── claim_validator.py
@@ -440,6 +478,9 @@ candidates are not verified benchmark data.
     │   ├── source_independence.py
     │   └── target.py
     ├── providers
+    │   ├── gemini_schema.py
+    │   ├── verification_provider.py
+    │   ├── verification_registry.py
     │   ├── base.py
     │   ├── claim_extraction.py
     │   ├── gemini_provider.py
@@ -454,7 +495,11 @@ candidates are not verified benchmark data.
     ├── generated_claims        # local extraction reports; intentionally git-ignored
     ├── generated_evidence     # saved retrieval reports; intentionally git-ignored
     ├── generated_assessments  # local assessments; intentionally git-ignored
+    ├── generated_verifications
+    ├── generated_arena        # ignored local checkpoints, may contain untrusted text
     ├── schemas
+    │   ├── adaptive.py
+    │   ├── verification.py
     │   ├── claim.py
     │   ├── credibility.py
     │   ├── evidence.py
@@ -464,6 +509,7 @@ candidates are not verified benchmark data.
     │   ├── fixtures
     │   │   └── prompt_quality_cases.json
     │   ├── test_attacker.py
+    │   ├── test_adaptive_arena.py
     │   ├── test_prompt_validator.py
     │   ├── test_module1_regressions.py
     │   ├── test_claim_cli.py
@@ -482,6 +528,9 @@ candidates are not verified benchmark data.
     │   └── test_target_integration.py
     ├── list_models.py
     ├── run_attacker.py
+    ├── run_adaptive_arena.py
+    ├── run_claim_extraction.py
+    ├── run_verification.py
     ├── run_evidence_retrieval.py
     ├── run_final_validation.py
     ├── run_source_assessment.py
@@ -652,6 +701,42 @@ regeneration for that run, and atomically updates
 displaying prompt text. A terminal without Hindi-capable Unicode support gets
 escaped text; the saved JSON retains UTF-8 characters.
 
+### Adaptive arena CLI
+
+From `backend` in PowerShell, run a credential-free synthetic fixture.
+Choose fresh output names on repeat runs.
+
+```powershell
+.\venv\Scripts\python.exe run_adaptive_arena.py --provider mock --seed-id science-earth-third-planet --include-exploratory --max-rounds 2 --max-candidates-per-round 1 --output generated_arena/demo.json
+.\venv\Scripts\python.exe run_adaptive_arena.py --resume generated_arena/demo.json --max-rounds 3 --output generated_arena/continued.json
+```
+
+One round is the default. Use `--language hindi` or `--language hinglish` for
+the Earth fixture. Other seeds use generic synthetic responses. Repeat
+`--feedback PATH` for saved prompts, target experiments, claim extraction,
+retrieval, assessment or verification reports. Use `--resume PATH` for an
+arena checkpoint. Completed rounds and attempts are retained. An interrupted
+round counts toward the limit and the next iteration uses a new strategy.
+Permanent errors and completed candidate-only runs cannot be replayed by resume.
+
+Live requests require explicit authorization. `--provider gemini` defaults to
+candidate-only generation with matching feedback. `--semantic` enables one
+optional quality request per batch. Only `--full-pipeline` enables live target
+and search calls. This mode uses independently configured target, extraction,
+search and verifier settings and has only been tested with offline transports.
+Both `--max-gemini-attempts` and `--max-search-attempts` default to zero.
+Use `--stage-limit generation=1` and repeat for `semantic`, `target`,
+`extraction`, `verification` or `search` as needed. Caps are cumulative across
+resumes. Requests reserve a slot before dispatch. The arena disables automatic
+regeneration, retries and model fallback. `--max-seconds` defaults to 120.
+Deadline and cancellation checks occur between stages and before reservations.
+In-flight calls and local report writes can finish after the deadline.
+
+The ignored UTF-8 JSON checkpoints embed upstream reports, target identities,
+prompt and claim links, attempt counts and uncertainty. Review source text as
+untrusted data. The consensus check is heuristic. Exploratory results and
+cross-language comparisons cannot establish a confirmed failure.
+
 ## Tests
 
 Offline tests mock all Gemini calls and do not consume API quota:
@@ -703,8 +788,8 @@ test brings the combined total to **206 passing tests**. Python compilation,
 2. Maintain Module 4 provider compatibility and bounded retrieval validation.
 3. Review the demonstrative source registry and retrieved records before using
    credibility assessments in a benchmark.
-4. Implement factual verification, conflict resolution, answer repair, and
-   comparative evaluation.
+4. Review conflict handling and adaptive probes before adding answer repair
+   and comparative evaluation.
 5. Expand the curated multilingual benchmark only after the pipeline is stable.
 6. Add a UI, persistence, and deployment after core evaluation behavior is
    validated.
