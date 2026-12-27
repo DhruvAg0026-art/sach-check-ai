@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import random
+import re
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -45,6 +47,7 @@ class GenerationResult(Generic[ResponseT]):
     attempt_count: int
     fallback_used: bool
     diagnostics: tuple[RequestDiagnostic, ...]
+    actual_model_id: str | None = None
 
 
 class RequestAttemptBudget:
@@ -202,14 +205,25 @@ class LLMClient:
         self,
         contents: str,
         response_schema: type[ResponseT],
+        *,
+        system_instruction: str | None = None,
+        max_attempts: int | None = None,
+        provider_schema: dict[str, Any] | None = None,
     ) -> GenerationResult[ResponseT]:
         """Return a validated Pydantic response using at most the configured attempts."""
         if not contents.strip():
             raise ValueError("contents must not be empty.")
+        if max_attempts is not None and (
+            not isinstance(max_attempts, int)
+            or isinstance(max_attempts, bool)
+            or max_attempts < 1
+        ):
+            raise ValueError("max_attempts must be a positive integer.")
 
         request_attempt_limit = min(
             self._max_total_attempts,
             self.attempt_budget.remaining,
+            max_attempts if max_attempts is not None else self._max_total_attempts,
         )
         if request_attempt_limit < 1:
             raise LLMClientError(
@@ -225,8 +239,9 @@ class LLMClient:
         ][:request_attempt_limit]
         request_config = types.GenerateContentConfig(
             response_mime_type="application/json",
-            response_schema=response_schema,
+            response_schema=provider_schema or response_schema,
             automatic_continuation=False,
+            system_instruction=system_instruction,
         )
 
         started_at = self._monotonic()
@@ -258,6 +273,11 @@ class LLMClient:
                     config=request_config,
                 )
             except errors.APIError as exc:
+                detail = self._safe_api_error_detail(
+                    exc.message,
+                    request_contents=contents,
+                    system_instruction=system_instruction,
+                )
                 diagnostic = self._diagnostic(
                     model_id=model_id,
                     started_at=request_started_at,
@@ -269,6 +289,7 @@ class LLMClient:
                         if exc.code in TRANSIENT_STATUS_CODES
                         else "permanent_api_error"
                     ),
+                    error_reason=detail,
                 )
                 diagnostics.append(diagnostic)
                 self._log_diagnostic(diagnostic, logging.WARNING)
@@ -277,7 +298,6 @@ class LLMClient:
                     and attempt_number < len(attempt_plan)
                 )
                 if not can_retry:
-                    detail = self._safe_api_error_detail(exc.message)
                     budget_exhausted = (
                         exc.code in TRANSIENT_STATUS_CODES
                         and self.attempt_budget.remaining == 0
@@ -381,6 +401,7 @@ class LLMClient:
                 attempt_count=attempt_number,
                 fallback_used=fallback_used,
                 diagnostics=tuple(diagnostics),
+                actual_model_id=self._actual_model_id(response),
             )
 
         raise LLMClientError(
@@ -435,6 +456,7 @@ class LLMClient:
         fallback_used: bool,
         http_status_code: int | None,
         error_category: str | None,
+        error_reason: str | None = None,
     ) -> RequestDiagnostic:
         return RequestDiagnostic(
             model_id=model_id,
@@ -443,12 +465,57 @@ class LLMClient:
             http_status_code=http_status_code,
             fallback_used=fallback_used,
             error_category=error_category,
+            error_reason=error_reason,
         )
 
-    def _safe_api_error_detail(self, message: str | None) -> str:
-        detail = (message or "No additional details.").replace(
+    def _safe_api_error_detail(
+        self,
+        message: str | None,
+        *,
+        request_contents: str,
+        system_instruction: str | None,
+    ) -> str:
+        detail = message or "No additional details."
+        redactions = {
             self._settings.gemini_api_key,
+            request_contents,
+            system_instruction or "",
+        }
+        try:
+            request_values = json.loads(request_contents)
+        except (json.JSONDecodeError, TypeError):
+            request_values = None
+
+        def collect_strings(value: Any) -> None:
+            if isinstance(value, str):
+                if value:
+                    redactions.add(value)
+                    redactions.add(json.dumps(value, ensure_ascii=True)[1:-1])
+            elif isinstance(value, dict):
+                for nested_value in value.values():
+                    collect_strings(nested_value)
+            elif isinstance(value, list):
+                for nested_value in value:
+                    collect_strings(nested_value)
+
+        collect_strings(request_values)
+        for secret in sorted(redactions, key=len, reverse=True):
+            if secret:
+                detail = detail.replace(secret, "[REDACTED]")
+        detail = re.sub(
+            r"(?i)\bAIza[0-9A-Za-z_-]{20,}\b",
             "[REDACTED]",
+            detail,
+        )
+        detail = re.sub(
+            r"(?i)\bBearer\s+\S+",
+            "Bearer [REDACTED]",
+            detail,
+        )
+        detail = re.sub(
+            r"""(?i)(api[_-]?key|authorization|access[_-]?token|secret)\s*[:=]\s*['"]?[^,\s;'"}]+""",
+            r"\1=[REDACTED]",
+            detail,
         )
         return " ".join(detail.split())[:500]
 
@@ -463,6 +530,7 @@ class LLMClient:
                 "Gemini request diagnostic model_id=%s "
                 "request_duration_seconds=%.3f attempt_number=%d "
                 "http_status_code=%s fallback_used=%s error_category=%s"
+                " error_reason=%s"
             ),
             diagnostic.model_id,
             diagnostic.request_duration_seconds,
@@ -470,6 +538,7 @@ class LLMClient:
             diagnostic.http_status_code,
             diagnostic.fallback_used,
             diagnostic.error_category,
+            diagnostic.error_reason,
             extra={
                 "model_id": diagnostic.model_id,
                 "request_duration_seconds": round(
@@ -480,6 +549,7 @@ class LLMClient:
                 "http_status_code": diagnostic.http_status_code,
                 "fallback_used": diagnostic.fallback_used,
                 "error_category": diagnostic.error_category,
+                "error_reason": diagnostic.error_reason,
             },
         )
 
@@ -511,6 +581,12 @@ class LLMClient:
             ) from exc
 
         raise LLMClientError("Gemini returned no structured response.")
+
+    @staticmethod
+    def _actual_model_id(response: Any) -> str | None:
+        """Return provider-reported model metadata without substituting a request ID."""
+        actual_model_id = getattr(response, "model_version", None)
+        return str(actual_model_id) if actual_model_id is not None else None
 
     def close(self) -> None:
         """Release the SDK's underlying HTTP resources."""

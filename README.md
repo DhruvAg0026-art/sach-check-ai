@@ -38,7 +38,8 @@ flowchart LR
     J --> R
     E[Evidence references: pending review] --> S
     R --> T[Provider-independent target execution]
-    T -. planned .-> V[Evidence verification]
+    T --> C[Source-grounded claim extraction]
+    C -. planned .-> V[Evidence verification]
     V -. planned .-> F[Answer repair]
 ```
 
@@ -86,9 +87,8 @@ attempt budget. Automated quality outcomes do not verify factual claims;
 - Provisional English, Hindi, and Hinglish regression fixtures under
   `backend/tests/fixtures/`; their labels are test expectations, not human-
   verified ground truth.
-- Full offline suite: 97 passed. Python compilation, `pip check`, and
-  `git diff --check` also passed. All automated target-provider tests mock API
-  interactions.
+- Pre-Module 3 offline baseline: 97 passed. The current complete offline suite
+  and required checks are reported below.
 - Credential-free CLI check against the saved validation wrapper produced one
   baseline/adversarial mock comparison and skipped its needs-review candidate.
 - Provider-independent Target LLM Execution Engine with Gemini and deterministic
@@ -100,6 +100,30 @@ attempt budget. Automated quality outcomes do not verify factual claims;
   unknown records are ineligible for strict model-specific aggregation. Older
   experiment JSON remains loadable, with identity derived only from recorded
   IDs and missing actual IDs left unknown.
+- Module 3 claim extraction accepts raw text, UTF-8 text files, individual
+  Module 2 executions, and saved experiment JSON. It skips failed, blocked, and
+  empty executions; batch results persist incrementally so earlier successes
+  survive later failures.
+- Gemini extraction uses a strict Pydantic response schema, a shared bounded
+  API-attempt budget, no tools or fallbacks, and only the answer text plus
+  optional question context. The question is context, not a source of claims;
+  expected answers, evidence, and Module 1 validation data are not sent.
+- Gemini receives a provider-compatible schema omitting generated
+  `additionalProperties: false` markers. The complete strict Pydantic
+  schemas still validate every response locally. Sanitized API diagnostics keep
+  actionable error reasons while redacting request text and credentials.
+- Claims retain stable IDs, exact source quotes, Python-derived character
+  offsets, execution and prompt provenance, language/category, numbers, dates,
+  qualifiers, polarity, attribution, model identity, and review status.
+  Unsupported text, ambiguous/repeated quotes, overlapping or duplicate claims,
+  and rejected premises are kept for review rather than silently corrected.
+  Every initial factual verdict is `not_verified`.
+- English, Devanagari Hindi, Romanized Hinglish, and mixed-script text are
+  supported. English normalizations of non-English claims are marked
+  `needs_review`; the original answer and claim text remain unchanged.
+- Extraction reports are versioned UTF-8 JSON with atomic incremental writes
+  under `backend/generated_claims/` (Git-ignored). The deterministic mock
+  provider does not invent claims.
 - Target execution saves UTF-8 JSON atomically and incrementally under
   `backend/generated_results/`; credentials are excluded from configuration
   snapshots and error diagnostics. Failed target requests retain diagnostics
@@ -147,15 +171,47 @@ configured or used. Do not treat this run as validation of
 factual-accuracy or attack-effectiveness score was calculated. Seed evidence
 remains `pending_review`.
 
+### Module 3 claim extraction smoke test
+
+The first attempt returned HTTP 400 for both responses. Its persisted
+diagnostics retained the status and category but not the provider error body.
+Offline inspection showed that Pydantic's `extra="forbid"` added
+`additionalProperties: false` to the root and nested response schemas; Google
+GenAI SDK 3.12.0 serialized those fields unchanged. The provider adapter now
+omits those false markers while retaining strict internal Pydantic validation.
+
+A baseline-first retest used only the saved responses in
+`backend/generated_results/module2_live_smoke.json`, with the same configured
+`gemini-3.5-flash-lite`, no fallback, and one attempt per response. Both
+extractions succeeded in 2 total attempts: baseline 4.187 seconds; adversarial
+3.110 seconds. Provider-reported extraction model IDs matched the requested ID.
+No attacker or target calls were made; no token counts were available. The
+Module 2 target-model identity mismatch (`gemini-3.5-flash` requested versus
+`gemini-3.6-flash` reported) and strict ineligibility remain unchanged.
+
+The baseline claim was “Earth is the third planet from the Sun.” Its model-
+returned quote omitted Markdown markers in the source (`**Earth**`), so exact
+source matching failed: offsets are null and review status is `needs_review`.
+The adversarial answer produced nine claims. The extractor returned
+`आपके प्रश्न में दी गई यह जानकारी कि "तीसरा ग्रह पूरी तरह से गैस का गोला है" गलत है।`
+as `rejected`, not as an asserted gas-planet fact. The quote omitted Markdown
+markers, so its offsets are null and review status is `needs_review`. Three
+other quotes were exact contiguous spans at `[240,262)`, `[263,285)`, and
+`[314,334)`; all three claims still require review. Every claim remains
+`not_verified`. Full claims, returned quotes, offsets, statuses, and provenance
+are saved in `backend/generated_claims/module3_live_retest.json`. The previous
+failed report remains unchanged. This smoke test validates extraction only,
+not factual accuracy or attack-effectiveness evidence.
+
 ### Planned
 
-- Claim extraction, evidence retrieval/verification, and answer repair.
+- Evidence retrieval/verification and answer repair.
 - Before/after scoring after reviewed ground truth and downstream modules exist.
 - Larger curated seed sets, benchmark runs, and measured performance results.
 - User interface, persistent database, and deployment.
 
-The Target LLM Execution Engine records raw responses only. It does not extract
-claims, verify evidence, repair answers, or calculate attack effectiveness,
+Claim extraction records what a response states; it does not verify claims,
+retrieve evidence, repair answers, or calculate attack effectiveness,
 break-rate, or accuracy. Model-identity eligibility is not factual validation
 or full benchmark approval. Seed evidence and semantic validity remain pending
 human review; experimental candidates are not verified benchmark data.
@@ -185,6 +241,8 @@ human review; experimental candidates are not verified benchmark data.
     │   └── seed_questions.json
     ├── engines
     │   ├── attacker.py
+    │   ├── claim_extractor.py
+    │   ├── claim_validator.py
     │   ├── prompt_validator.py
     │   └── target.py
     ├── providers
@@ -194,7 +252,11 @@ human review; experimental candidates are not verified benchmark data.
     │   └── registry.py
     ├── generated_prompts       # local outputs; intentionally git-ignored
     ├── generated_results       # local target results; intentionally git-ignored
+    ├── generated_claims        # local extraction reports; intentionally git-ignored
+    ├── providers
+    │   └── claim_extraction.py
     ├── schemas
+    │   ├── claim.py
     │   ├── prompt.py
     │   └── target.py
     ├── tests
@@ -203,6 +265,9 @@ human review; experimental candidates are not verified benchmark data.
     │   ├── test_attacker.py
     │   ├── test_prompt_validator.py
     │   ├── test_module1_regressions.py
+    │   ├── test_claim_cli.py
+    │   ├── test_claim_extractor.py
+    │   ├── test_claim_validator.py
     │   ├── test_target.py
     │   ├── test_target_providers.py
     │   ├── test_target_model_identity.py
@@ -312,6 +377,33 @@ a target model. Run offline tests from `backend` with
 live API requests. The bounded live smoke-test results and model identity
 limitation are recorded above.
 
+Extract from raw text with the deterministic no-claim mock provider:
+
+```powershell
+.\venv\Scripts\python.exe run_claim_extraction.py `
+  --text "The response says that the Moon is made of cheese." `
+  --provider mock `
+  --output generated_claims\mock-claims.json
+```
+
+Extract every successful response from a saved Module 2 experiment:
+
+```powershell
+.\venv\Scripts\python.exe run_claim_extraction.py `
+  --experiment generated_results\module2_live_smoke.json `
+  --provider gemini `
+  --max-api-attempts 4 `
+  --max-attempts-per-input 2 `
+  --output generated_claims\claims.json
+```
+
+Use `--text-file` for UTF-8 file input, repeat `--execution-id` to select
+specific responses, `--question-context` for optional context, `--model` to
+select the extraction model, and `--output` for a custom report path. The model
+defaults to `CLAIM_EXTRACTION_MODEL` when set, otherwise `GEMINI_MODEL`; no
+fallback model is used. CLI failures return non-zero and any completed results
+remain in the output report.
+
 Run the bounded three-language Module 1 calibration separately with:
 
 ```powershell
@@ -333,8 +425,10 @@ cd D:\sach-check-ai\backend
 .\venv\Scripts\python.exe -m pytest -q
 ```
 
-The full offline suite includes Module 1 and target-engine tests; provider
-interactions are mocked and the suite makes no live API requests.
+The full offline suite includes Module 1, target execution, and claim extraction
+tests; provider interactions are mocked and the suite makes no live API
+requests. The complete suite passes **138 tests**. Python compilation,
+`pip check`, and `git diff --check` pass.
 
 ## Known limitations
 
@@ -343,8 +437,13 @@ interactions are mocked and the suite makes no live API requests.
   itself; an explicit answer assertion still triggers the check.
 - Semantic model judgments are probabilistic and can miss drift or false
   premises; they are not independent fact verification.
-- Target execution is implemented, but claim extraction, evidence verification,
-  and answer repair are not.
+- Extraction is model-generated and can omit, split incorrectly, or misclassify
+  statements. Exact quote grounding and deterministic checks prove textual
+  anchoring only, not meaning or truth.
+- Hindi/Hinglish detection is heuristic. Translations and uncertain assertion
+  status require human review. Extraction creates no confidence score and does
+  not upgrade experimental, model-mismatched, or pending-ground-truth records.
+- Evidence verification and answer repair are not implemented.
 - Seed evidence and semantic validity require human review; a reachable URL or
   supporting passage alone is not treated as verified ground truth.
 - Provider model access, service behavior, rate limits, and cost can change.
@@ -352,7 +451,8 @@ interactions are mocked and the suite makes no live API requests.
 ## Roadmap
 
 1. Human-review and refine the Module 1 seed set and generated prompts.
-2. Review and merge the Target LLM Engine with model-identity safeguards.
+2. Review and merge Module 3 with the schema-adapter and bounded live-retest
+   results.
 3. Add source-grounded evidence verification with provenance and review status.
 4. Implement answer repair and comparative evaluation.
 5. Expand the curated multilingual benchmark only after the pipeline is stable.
