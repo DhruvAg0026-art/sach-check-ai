@@ -270,5 +270,3 @@ class LocalSourceDocumentBundle(BaseModel):
         if len(evidence_ids) != len(set(evidence_ids)):
             raise ValueError("A local document bundle has duplicate evidence IDs.")
         return self
-
-
