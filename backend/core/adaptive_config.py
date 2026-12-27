@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
 from core.llm_client import RequestAttemptBudget
 from core.search_budget import SearchCallBudget
 
-Stage = Literal["generation", "semantic", "target", "extraction", "verification", "search"]
+Stage = Literal["generation", "semantic", "target", "extraction", "verification", "search", "repair"]
 
 
 class Limits(BaseModel):

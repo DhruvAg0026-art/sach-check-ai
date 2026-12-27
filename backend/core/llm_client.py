@@ -209,6 +209,7 @@ class LLMClient:
         system_instruction: str | None = None,
         max_attempts: int | None = None,
         provider_schema: dict[str, Any] | None = None,
+        max_output_tokens: int | None = None,
     ) -> GenerationResult[ResponseT]:
         """Return a validated Pydantic response using at most the configured attempts."""
         if not contents.strip():
@@ -240,6 +241,7 @@ class LLMClient:
         request_config = types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=provider_schema or response_schema,
+            max_output_tokens=max_output_tokens,
             automatic_continuation=False,
             system_instruction=system_instruction,
         )
