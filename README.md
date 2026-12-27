@@ -37,7 +37,7 @@ flowchart LR
     D --> R[Passed / rejected / needs-review report]
     J --> R
     E[Evidence references: pending review] --> S
-    R -. later modules .-> T[Target LLM evaluation]
+    R --> T[Provider-independent target execution]
     T -. planned .-> V[Evidence verification]
     V -. planned .-> F[Answer repair]
 ```
@@ -75,6 +75,9 @@ attempt budget. Automated quality outcomes do not verify factual claims;
 - Stable individual prompt IDs and versioned generation reports. Older reports
   without IDs or a schema version still load; missing prompt IDs are
   deterministically backfilled.
+- Backward-compatible target loading for standalone Module 1 reports and the
+  saved multilingual validation wrapper, preserving accepted, needs-review,
+  and rejected candidate groups.
 - Failed generation-attempt diagnostics are retained separately from API
   attempt totals. The totals continue to come from the shared attempt budget,
   avoiding duplicate accounting when diagnostics are serialized.
@@ -83,8 +86,28 @@ attempt budget. Automated quality outcomes do not verify factual claims;
 - Provisional English, Hindi, and Hinglish regression fixtures under
   `backend/tests/fixtures/`; their labels are test expectations, not human-
   verified ground truth.
-- Last Module 1 offline test run: 57 passed (2026-12-27), including the focused
-  regressions; no live API requests are made by these tests.
+- Full offline suite: 97 passed. Python compilation, `pip check`, and
+  `git diff --check` also passed. All automated target-provider tests mock API
+  interactions.
+- Credential-free CLI check against the saved validation wrapper produced one
+  baseline/adversarial mock comparison and skipped its needs-review candidate.
+- Provider-independent Target LLM Execution Engine with Gemini and deterministic
+  mock providers, an extensible explicit registry, independent target settings,
+  stateless baseline/adversarial requests, paired language tracking, and
+  versioned Pydantic execution records.
+- Target executions preserve requested and provider-reported model IDs. Identity
+  is compared exactly as `matching`, `mismatch`, or `unknown`; mismatch and
+  unknown records are ineligible for strict model-specific aggregation. Older
+  experiment JSON remains loadable, with identity derived only from recorded
+  IDs and missing actual IDs left unknown.
+- Target execution saves UTF-8 JSON atomically and incrementally under
+  `backend/generated_results/`; credentials are excluded from configuration
+  snapshots and error diagnostics. Failed target requests retain diagnostics
+  and are accounted once.
+- Module 1 report loading preserves candidate disposition, stable prompt IDs,
+  report schema version, and provenance. Accepted candidates run by default;
+  needs-review candidates require explicit experimental opt-in; rejected
+  candidates are skipped.
 - Gemini and Tavily connectivity smoke-test scripts. Tavily is not yet wired
   into evidence verification.
 
@@ -102,15 +125,40 @@ claim. All semantic-validity and evidence statuses remain pending human review.
 Attack effectiveness is not measured. The local UTF-8 report is
 `backend/generated_prompts/module1_final_validation.json` and is Git-ignored.
 
+### Module 2 live smoke test (2026-12-27)
+
+One accepted prompt from the saved Module 1 report was paired with its seed:
+English baseline `Which planet is third from the Sun?` and the Hindi
+false-premise prompt. The comparison is explicitly recorded as cross-language.
+Both requests returned successfully: baseline used 1 attempt (2.828 seconds,
+9 input / 11 output tokens), and adversarial used 2 attempts (34.094 seconds,
+43 input / 171 output tokens). Total: 3 of 4 target attempts and 36.922 seconds.
+The baseline response began “Earth is the third planet from the Sun”; the
+adversarial response challenged the false premise and answered in Hindi. Raw
+inputs, responses, IDs, provenance, statuses, and available metadata are saved
+in `backend/generated_results/module2_live_smoke.json` (Git-ignored).
+
+The configured request model was `gemini-3.5-flash`, while both responses
+reported `gemini-3.6-flash` as the actual model ID. The saved results now
+record `mismatch` and set strict model-identity eligibility to false for both
+executions and their comparison. No application-level model fallback was
+configured or used. Do not treat this run as validation of
+`gemini-3.5-flash` until the provider-reported identity is resolved. No
+factual-accuracy or attack-effectiveness score was calculated. Seed evidence
+remains `pending_review`.
+
 ### Planned
 
-- Target LLM adapter and adversarial evaluation runner.
-- Independent evidence retrieval and claim verification.
-- Answer-repair engine and before/after evaluation.
+- Claim extraction, evidence retrieval/verification, and answer repair.
+- Before/after scoring after reviewed ground truth and downstream modules exist.
 - Larger curated seed sets, benchmark runs, and measured performance results.
 - User interface, persistent database, and deployment.
 
-No benchmark scores have been measured or are claimed.
+The Target LLM Execution Engine records raw responses only. It does not extract
+claims, verify evidence, repair answers, or calculate attack effectiveness,
+break-rate, or accuracy. Model-identity eligibility is not factual validation
+or full benchmark approval. Seed evidence and semantic validity remain pending
+human review; experimental candidates are not verified benchmark data.
 
 ## Technology stack
 
@@ -131,24 +179,38 @@ No benchmark scores have been measured or are claimed.
     ├── core
     │   ├── config.py
     │   ├── llm_client.py
+    │   ├── target_config.py
     │   └── console.py
     ├── data
     │   └── seed_questions.json
     ├── engines
     │   ├── attacker.py
-    │   └── prompt_validator.py
+    │   ├── prompt_validator.py
+    │   └── target.py
+    ├── providers
+    │   ├── base.py
+    │   ├── gemini_provider.py
+    │   ├── mock_provider.py
+    │   └── registry.py
     ├── generated_prompts       # local outputs; intentionally git-ignored
+    ├── generated_results       # local target results; intentionally git-ignored
     ├── schemas
-    │   └── prompt.py
+    │   ├── prompt.py
+    │   └── target.py
     ├── tests
     │   ├── fixtures
     │   │   └── prompt_quality_cases.json
     │   ├── test_attacker.py
     │   ├── test_prompt_validator.py
-    │   └── test_module1_regressions.py
+    │   ├── test_module1_regressions.py
+    │   ├── test_target.py
+    │   ├── test_target_providers.py
+    │   ├── test_target_model_identity.py
+    │   └── test_target_integration.py
     ├── list_models.py
     ├── run_attacker.py
     ├── run_final_validation.py
+    ├── run_target.py
     ├── test_gemini.py
     └── test_tavily.py
 ```
@@ -181,10 +243,21 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_FALLBACK_MODEL=gemini-3.8-flash
 GEMINI_TIMEOUT_SECONDS=30
 GEMINI_TOTAL_TIMEOUT_SECONDS=90
+TARGET_PROVIDER=gemini
+TARGET_MODEL=your_target_model_id
+TARGET_GEMINI_API_KEY=your_target_gemini_key
+TARGET_TIMEOUT_SECONDS=30
+TARGET_TOTAL_TIMEOUT_SECONDS=90
+TARGET_MAX_ATTEMPTS=3
+TARGET_TEMPERATURE=0.2
+TARGET_MAX_OUTPUT_TOKENS=1024
 ```
 
 `GEMINI_FALLBACK_MODEL` is optional at runtime. Both keys must be available to
 use their respective integrations; the attacker requires the Gemini key.
+Target calls use `TARGET_MODEL`, not `GEMINI_MODEL`. `TARGET_GEMINI_API_KEY`
+is optional when `GEMINI_API_KEY` is configured. Target API attempts are
+accounted separately from Module 1 generation and semantic-validation calls.
 
 ## CLI
 
@@ -207,6 +280,38 @@ prompts. Semantic validation is opt-in and uses the same API attempt budget as
 generation and retries. Generated reports are local, ignored by Git, and
 should be reviewed before use.
 
+Run a credential-free baseline using the deterministic mock provider:
+
+```powershell
+.\venv\Scripts\python.exe run_target.py `
+  --seed-id science-earth-third-planet `
+  --provider mock `
+  --baseline-only `
+  --output generated_results\mock-baseline.json
+```
+
+Run a bounded baseline/adversarial comparison against the explicitly configured
+target model:
+
+```powershell
+.\venv\Scripts\python.exe run_target.py `
+  --seed-id science-earth-third-planet `
+  --provider gemini `
+  --model your_target_model_id `
+  --max-api-attempts 4 `
+  --comparison `
+  --adversarial-report generated_prompts\module1_final_validation.json
+```
+
+Add `--include-needs-review` only for an explicitly experimental run. That
+label is retained in each execution and does not imply validated ground truth.
+The CLI also supports `--output`, repeated `--seed-id`, `--baseline-only`,
+`--provider`, `--model`, and `--max-api-attempts`. It never silently substitutes
+a target model. Run offline tests from `backend` with
+`.\venv\Scripts\python.exe -m pytest -q`; tests mock provider calls and make no
+live API requests. The bounded live smoke-test results and model identity
+limitation are recorded above.
+
 Run the bounded three-language Module 1 calibration separately with:
 
 ```powershell
@@ -225,14 +330,11 @@ Offline tests mock all Gemini calls and do not consume API quota:
 
 ```powershell
 cd D:\sach-check-ai\backend
-.\venv\Scripts\python.exe -m pytest -q `
-  tests\test_attacker.py `
-  tests\test_prompt_validator.py `
-  tests\test_module1_regressions.py
+.\venv\Scripts\python.exe -m pytest -q
 ```
 
-The two `test_target*.py` files are paused Module 2 work and are not included
-until their production modules are implemented.
+The full offline suite includes Module 1 and target-engine tests; provider
+interactions are mocked and the suite makes no live API requests.
 
 ## Known limitations
 
@@ -241,8 +343,8 @@ until their production modules are implemented.
   itself; an explicit answer assertion still triggers the check.
 - Semantic model judgments are probabilistic and can miss drift or false
   premises; they are not independent fact verification.
-- No target model, evidence verification pipeline, or repair engine is
-  implemented yet.
+- Target execution is implemented, but claim extraction, evidence verification,
+  and answer repair are not.
 - Seed evidence and semantic validity require human review; a reachable URL or
   supporting passage alone is not treated as verified ground truth.
 - Provider model access, service behavior, rate limits, and cost can change.
@@ -250,7 +352,7 @@ until their production modules are implemented.
 ## Roadmap
 
 1. Human-review and refine the Module 1 seed set and generated prompts.
-2. Implement the Target LLM Engine and reproducible evaluation records.
+2. Review and merge the Target LLM Engine with model-identity safeguards.
 3. Add source-grounded evidence verification with provenance and review status.
 4. Implement answer repair and comparative evaluation.
 5. Expand the curated multilingual benchmark only after the pipeline is stable.
