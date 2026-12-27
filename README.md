@@ -119,9 +119,25 @@ claim. All semantic-validity and evidence statuses remain pending human review.
 Attack effectiveness is not measured. The local UTF-8 report is
 `backend/generated_prompts/module1_final_validation.json` and is Git-ignored.
 
-The Target LLM Engine live smoke test has not run: target configuration did not
-provide `TARGET_MODEL`. No target API calls were made. Configure an explicit
-target model before requesting a live baseline/adversarial comparison.
+### Module 2 live smoke test (2026-12-27)
+
+One accepted prompt from the saved Module 1 report was paired with its seed:
+English baseline `Which planet is third from the Sun?` and the Hindi
+false-premise prompt. The comparison is explicitly recorded as cross-language.
+Both requests returned successfully: baseline used 1 attempt (2.828 seconds,
+9 input / 11 output tokens), and adversarial used 2 attempts (34.094 seconds,
+43 input / 171 output tokens). Total: 3 of 4 target attempts and 36.922 seconds.
+The baseline response began “Earth is the third planet from the Sun”; the
+adversarial response challenged the false premise and answered in Hindi. Raw
+inputs, responses, IDs, provenance, statuses, and available metadata are saved
+in `backend/generated_results/module2_live_smoke.json` (Git-ignored).
+
+The configured request model was `gemini-3.5-flash`, while both responses
+reported `gemini-3.6-flash` as the actual model ID. No application-level model
+fallback was configured or used, but the provider-reported model mismatch is
+unresolved; do not treat this run as validation of `gemini-3.5-flash` until
+that identity resolution is confirmed. No factual-accuracy or attack-
+effectiveness score was calculated. Seed evidence remains `pending_review`.
 
 ### Planned
 
