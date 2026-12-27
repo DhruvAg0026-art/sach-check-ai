@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Protocol, Sequence
+from typing import Any, Protocol, Sequence
 
 from core.llm_client import (
     GenerationResult,
@@ -14,6 +14,25 @@ from core.llm_client import (
 )
 from schemas.claim import ClaimDraftBatch
 from schemas.prompt import RequestDiagnostic
+
+
+def gemini_claim_draft_schema() -> dict[str, Any]:
+    """Build the Gemini wire schema while keeping strict Pydantic validation local."""
+    schema = ClaimDraftBatch.model_json_schema()
+
+    def remove_false_additional_properties(value: object) -> None:
+        if isinstance(value, dict):
+            if value.get("additionalProperties") is False:
+                del value["additionalProperties"]
+            for nested in value.values():
+                remove_false_additional_properties(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                remove_false_additional_properties(nested)
+
+    remove_false_additional_properties(schema)
+    return schema
+
 
 EXTRACTION_SYSTEM_INSTRUCTION = (
     "You extract statements from an AI response for later human review. "
@@ -121,6 +140,7 @@ class GeminiClaimExtractionProvider:
                     ClaimDraftBatch,
                     system_instruction=EXTRACTION_SYSTEM_INSTRUCTION,
                     max_attempts=max_attempts,
+                    provider_schema=gemini_claim_draft_schema(),
                 )
             )
         except LLMClientError as exc:

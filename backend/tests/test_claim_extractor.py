@@ -7,6 +7,9 @@ from typing import Sequence
 from unittest.mock import Mock
 
 import pytest
+from google import genai
+from google.genai.errors import APIError
+from google.genai import models
 
 from core.config import Settings
 from core.llm_client import LLMClient, RequestAttemptBudget
@@ -20,6 +23,7 @@ from providers.claim_extraction import (
     EXTRACTION_SYSTEM_INSTRUCTION,
     GeminiClaimExtractionProvider,
     MockClaimExtractionProvider,
+    gemini_claim_draft_schema,
 )
 from schemas.claim import (
     ClaimAssertionType,
@@ -232,11 +236,135 @@ def test_gemini_provider_uses_isolated_structured_input_and_actual_model_metadat
     assert payload["question_context"] == "What does the response say?"
     assert payload["response_text"] == response_text
     assert "unit-test-secret" not in call["contents"]
-    assert call["config"].response_schema is ClaimDraftBatch
+    assert call["config"].response_schema == gemini_claim_draft_schema()
     assert call["config"].system_instruction == EXTRACTION_SYSTEM_INSTRUCTION
     assert call["config"].tools is None
     assert result.actual_model_id == "claim-model-v2"
     assert result.api_attempt_count == budget.attempts_used == 1
+
+
+def test_gemini_provider_schema_survives_installed_sdk_request_transform() -> None:
+    budget = RequestAttemptBudget(1)
+    mock_client = Mock()
+    llm_client = LLMClient(
+        Settings(
+            gemini_api_key="unit-test-secret",
+            gemini_model="claim-model",
+            gemini_fallback_model=None,
+        ),
+        client=mock_client,
+        max_total_attempts=1,
+        attempt_budget=budget,
+    )
+    mock_client.models.generate_content.return_value = SimpleNamespace(
+        parsed=ClaimDraftBatch(),
+        text=None,
+        model_version="claim-model",
+    )
+    provider = GeminiClaimExtractionProvider(
+        llm_client,
+        requested_model_id="claim-model",
+    )
+
+    provider.extract(
+        question_context="Question context.",
+        response_text="A source response.",
+        attempt_budget=budget,
+        max_attempts=1,
+    )
+
+    sdk_config = mock_client.models.generate_content.call_args.kwargs["config"]
+    offline_sdk = genai.Client(api_key="offline-placeholder-not-a-credential")
+    try:
+        body = models._GenerateContentParameters_to_mldev(
+            offline_sdk._api_client,
+            {
+                "model": "claim-model",
+                "contents": "offline-only request body",
+                "config": sdk_config,
+            },
+        )
+    finally:
+        offline_sdk.close()
+
+    generation_config = body["generationConfig"]
+    schema = generation_config["responseSchema"]
+    schema_dict = schema.model_dump(
+        by_alias=True,
+        exclude_none=True,
+        mode="json",
+    )
+    serialized = json.dumps(
+        {"body": body, "schema": schema_dict},
+        ensure_ascii=True,
+        default=lambda value: value.model_dump(
+            by_alias=True,
+            exclude_none=True,
+            mode="json",
+        ),
+    )
+
+    assert generation_config["responseMimeType"] == "application/json"
+    assert body["systemInstruction"]["parts"][0]["text"] == (
+        EXTRACTION_SYSTEM_INSTRUCTION
+    )
+    assert "$ref" not in serialized
+    assert "$defs" not in serialized
+    assert "additionalProperties" not in serialized
+    assert schema_dict["properties"]["claims"]["items"]["properties"][
+        "claim_language"
+    ]["enum"] == [item.value for item in ClaimLanguage]
+    assert schema_dict["properties"]["claims"]["items"]["properties"][
+        "normalized_english_claim"
+    ]["nullable"] is True
+
+
+def test_permanent_api_error_reason_is_actionable_and_redacted() -> None:
+    sensitive_response = "A private source response."
+    mock_client = Mock()
+    mock_client.models.generate_content.side_effect = APIError(
+        400,
+        {
+            "error": {
+                "status": "INVALID_ARGUMENT",
+                "message": (
+                    "Unknown schema field additionalProperties; "
+                    f"input={sensitive_response}; key=unit-test-secret"
+                ),
+            }
+        },
+    )
+    budget = RequestAttemptBudget(2)
+    provider = GeminiClaimExtractionProvider(
+        LLMClient(
+            Settings(
+                gemini_api_key="unit-test-secret",
+                gemini_model="claim-model",
+                gemini_fallback_model=None,
+            ),
+            client=mock_client,
+            max_total_attempts=2,
+            attempt_budget=budget,
+        ),
+        requested_model_id="claim-model",
+    )
+
+    with pytest.raises(ClaimExtractionProviderError) as error:
+        provider.extract(
+            question_context=None,
+            response_text=sensitive_response,
+            attempt_budget=budget,
+            max_attempts=2,
+        )
+
+    diagnostic = error.value.diagnostics[0]
+    assert diagnostic.http_status_code == 400
+    assert diagnostic.error_reason is not None
+    assert "additionalProperties" in diagnostic.error_reason
+    assert sensitive_response not in diagnostic.error_reason
+    assert "unit-test-secret" not in diagnostic.error_reason
+    assert mock_client.models.generate_content.call_count == 1
+    assert budget.attempts_used == 1
 
 
 def test_gemini_provider_leaves_missing_actual_model_metadata_unknown() -> None:

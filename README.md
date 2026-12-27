@@ -87,9 +87,8 @@ attempt budget. Automated quality outcomes do not verify factual claims;
 - Provisional English, Hindi, and Hinglish regression fixtures under
   `backend/tests/fixtures/`; their labels are test expectations, not human-
   verified ground truth.
-- Full offline suite: 97 passed. Python compilation, `pip check`, and
-  `git diff --check` also passed. All automated target-provider tests mock API
-  interactions.
+- Pre-Module 3 offline baseline: 97 passed. The current complete offline suite
+  and required checks are reported below.
 - Credential-free CLI check against the saved validation wrapper produced one
   baseline/adversarial mock comparison and skipped its needs-review candidate.
 - Provider-independent Target LLM Execution Engine with Gemini and deterministic
@@ -109,6 +108,10 @@ attempt budget. Automated quality outcomes do not verify factual claims;
   API-attempt budget, no tools or fallbacks, and only the answer text plus
   optional question context. The question is context, not a source of claims;
   expected answers, evidence, and Module 1 validation data are not sent.
+- Gemini receives a provider-compatible schema omitting generated
+  `additionalProperties: false` markers. The complete strict Pydantic
+  schemas still validate every response locally. Sanitized API diagnostics keep
+  actionable error reasons while redacting request text and credentials.
 - Claims retain stable IDs, exact source quotes, Python-derived character
   offsets, execution and prompt provenance, language/category, numbers, dates,
   qualifiers, polarity, attribution, model identity, and review status.
@@ -170,17 +173,35 @@ remains `pending_review`.
 
 ### Module 3 claim extraction smoke test
 
-The bounded extraction smoke test uses only the saved responses in
-`backend/generated_results/module2_live_smoke.json`; it does not call the
-attacker or target model. The configured extraction model
-`gemini-3.5-flash-lite` returned HTTP 400 (`permanent_api_error`) for both
-responses. Each failed once; total usage was 2 of 4 allowed attempts, with
-recorded request latencies of 0.641 and 0.172 seconds. No extraction response
-or token metadata was available, so no claims or source offsets were produced;
-the failed records and diagnostics are saved in
-`backend/generated_claims/module3_live_smoke.json`. No alternate model was
-tried. The target model-ID mismatch and exploratory provenance are retained.
-Claim extraction is not factual verification.
+The first attempt returned HTTP 400 for both responses. Its persisted
+diagnostics retained the status and category but not the provider error body.
+Offline inspection showed that Pydantic's `extra="forbid"` added
+`additionalProperties: false` to the root and nested response schemas; Google
+GenAI SDK 3.12.0 serialized those fields unchanged. The provider adapter now
+omits those false markers while retaining strict internal Pydantic validation.
+
+A baseline-first retest used only the saved responses in
+`backend/generated_results/module2_live_smoke.json`, with the same configured
+`gemini-3.5-flash-lite`, no fallback, and one attempt per response. Both
+extractions succeeded in 2 total attempts: baseline 4.187 seconds; adversarial
+3.110 seconds. Provider-reported extraction model IDs matched the requested ID.
+No attacker or target calls were made; no token counts were available. The
+Module 2 target-model identity mismatch (`gemini-3.5-flash` requested versus
+`gemini-3.6-flash` reported) and strict ineligibility remain unchanged.
+
+The baseline claim was “Earth is the third planet from the Sun.” Its model-
+returned quote omitted Markdown markers in the source (`**Earth**`), so exact
+source matching failed: offsets are null and review status is `needs_review`.
+The adversarial answer produced nine claims. The extractor returned
+`आपके प्रश्न में दी गई यह जानकारी कि "तीसरा ग्रह पूरी तरह से गैस का गोला है" गलत है।`
+as `rejected`, not as an asserted gas-planet fact. The quote omitted Markdown
+markers, so its offsets are null and review status is `needs_review`. Three
+other quotes were exact contiguous spans at `[240,262)`, `[263,285)`, and
+`[314,334)`; all three claims still require review. Every claim remains
+`not_verified`. Full claims, returned quotes, offsets, statuses, and provenance
+are saved in `backend/generated_claims/module3_live_retest.json`. The previous
+failed report remains unchanged. This smoke test validates extraction only,
+not factual accuracy or attack-effectiveness evidence.
 
 ### Planned
 
@@ -406,7 +427,7 @@ cd D:\sach-check-ai\backend
 
 The full offline suite includes Module 1, target execution, and claim extraction
 tests; provider interactions are mocked and the suite makes no live API
-requests. The complete suite passes **136 tests**. Python compilation,
+requests. The complete suite passes **138 tests**. Python compilation,
 `pip check`, and `git diff --check` pass.
 
 ## Known limitations
@@ -430,8 +451,8 @@ requests. The complete suite passes **136 tests**. Python compilation,
 ## Roadmap
 
 1. Human-review and refine the Module 1 seed set and generated prompts.
-2. Resolve the extraction provider's HTTP 400 before repeating its live smoke
-   test; review this branch's implementation and test results.
+2. Review and merge Module 3 with the schema-adapter and bounded live-retest
+   results.
 3. Add source-grounded evidence verification with provenance and review status.
 4. Implement answer repair and comparative evaluation.
 5. Expand the curated multilingual benchmark only after the pipeline is stable.

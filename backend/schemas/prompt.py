@@ -111,6 +111,7 @@ class RequestDiagnostic(BaseModel):
     http_status_code: int | None
     fallback_used: bool
     error_category: str | None
+    error_reason: str | None = None
 
 
 class QualityCheck(BaseModel):
