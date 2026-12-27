@@ -69,10 +69,12 @@ class ClaimFactCheckability(str, Enum):
 class ClaimReviewStatus(str, Enum):
     PENDING_REVIEW = "pending_review"
     NEEDS_REVIEW = "needs_review"
+    REVIEWED = "reviewed"
 
 
 class ClaimSourceSpanStatus(str, Enum):
     EXACT = "exact"
+    FORMATTING_ALIGNED = "formatting_aligned"
     AMBIGUOUS = "ambiguous"
     NOT_FOUND = "not_found"
 
@@ -219,6 +221,7 @@ class ExtractedClaim(BaseModel):
     seed_id: str | None = None
     prompt_id: str | None = None
     source_quote: str = Field(min_length=1)
+    source_raw_span: str | None = None
     source_start_offset: int | None = Field(default=None, ge=0)
     source_end_offset: int | None = Field(default=None, ge=0)
     source_span_status: ClaimSourceSpanStatus

@@ -39,7 +39,8 @@ flowchart LR
     E[Evidence references: pending review] --> S
     R --> T[Provider-independent target execution]
     T --> C[Source-grounded claim extraction]
-    ER[Saved Module 4 evidence report] --> SC[Module 5 source-quality assessment]
+    C --> ER[Evidence retrieval]
+    ER --> SC[Source-quality assessment]
     SC -. planned .-> V[Evidence conflict review and verification]
     V -. planned .-> F[Answer repair]
 ```
@@ -88,8 +89,9 @@ attempt budget. Automated quality outcomes do not verify factual claims;
 - Provisional English, Hindi, and Hinglish regression fixtures under
   `backend/tests/fixtures/`; their labels are test expectations, not human-
   verified ground truth.
-- Pre-Module 3 offline baseline: 97 passed. The current complete offline suite
-  and required checks are reported below.
+- Pre-Module 3 offline baseline: 97 passed. The Module 4 starting baseline was
+  138 passed; the current complete offline suite and required checks are
+  reported below.
 - Credential-free CLI check against the saved validation wrapper produced one
   baseline/adversarial mock comparison and skipped its needs-review candidate.
 - Provider-independent Target LLM Execution Engine with Gemini and deterministic
@@ -125,6 +127,22 @@ attempt budget. Automated quality outcomes do not verify factual claims;
 - Extraction reports are versioned UTF-8 JSON with atomic incremental writes
   under `backend/generated_claims/` (Git-ignored). The deterministic mock
   provider does not invent claims.
+- Module 4 adds deterministic multilingual search-query generation, an
+  extensible search-provider interface, Tavily and offline mock providers, and
+  a bounded evidence-retrieval CLI. Retrieved snippets retain claim, query,
+  run, source, execution, and model provenance; evidence stays `unassessed`.
+- Retrieval eligibility distinguishes grounded from ungrounded claims and
+  reviewed from exploratory runs. Rejected premises, opinions, hypotheticals,
+  and fiction are skipped by default; exploratory retrieval cannot promote
+  their classifications or bypass grounding requirements.
+- Search results are treated as untrusted provider-returned metadata. The
+  module validates and canonicalizes HTTP(S) URLs, tracks duplicate hits,
+  persists partial UTF-8 reports atomically, and does not fetch arbitrary
+  webpages, score source credibility, or assign factual verdicts.
+- Conservative Markdown-aware source alignment first tries exact matching,
+  then maps unique matches across paired inline emphasis markers back to raw
+  response offsets. The model-returned quote remains unchanged, and ambiguous
+  or formatting-aligned spans still require review.
 - Target execution saves UTF-8 JSON atomically and incrementally under
   `backend/generated_results/`; credentials are excluded from configuration
   snapshots and error diagnostics. Failed target requests retain diagnostics
@@ -133,9 +151,33 @@ attempt budget. Automated quality outcomes do not verify factual claims;
   report schema version, and provenance. Accepted candidates run by default;
   needs-review candidates require explicit experimental opt-in; rejected
   candidates are skipped.
-- Gemini and Tavily connectivity smoke-test scripts. Tavily is not yet wired
-  into the Module 4 source in this checkout; the saved Module 4 report was
-  reused by the Module 5 assessment below.
+- Module 4 adds deterministic multilingual search-query generation, an
+  extensible search-provider interface, Tavily and offline mock providers, and
+  a bounded evidence-retrieval CLI. Retrieved snippets retain claim, query,
+  run, source, execution, and model provenance; evidence stays `unassessed`.
+- Retrieval eligibility distinguishes grounded from ungrounded claims and
+  reviewed from exploratory runs. Rejected premises, opinions, hypotheticals,
+  and fiction are skipped by default; exploratory retrieval cannot promote
+  their classifications or bypass grounding requirements.
+- Search results are treated as untrusted provider-returned metadata. The
+  module validates and canonicalizes HTTP(S) URLs, tracks duplicate hits,
+  persists partial UTF-8 reports atomically, and does not fetch arbitrary
+  webpages, score source credibility, or assign factual verdicts.
+- Conservative Markdown-aware source alignment first tries exact matching,
+  then maps unique matches across paired inline emphasis markers back to raw
+  response offsets. The model-returned quote remains unchanged, and ambiguous
+  or formatting-aligned spans still require review.
+- Module 5 assesses source identity, topical relevance, source relationship,
+  dates and applicability, evidence completeness, attribution, limitations,
+  and independence. Its deterministic tiers are source-quality candidates,
+  not factual probabilities; unknown identity does not mean false or
+  untrustworthy.
+- The source registry is intentionally small and demonstrative. All included
+  entries are pending review; exact host matches do not independently verify
+  ownership. Assessment preserves upstream exploration, claim review,
+  experimental status, and target model identity.
+- Both modules have offline provider/test paths and make no Gemini calls in
+  offline tests. Generated evidence and assessment reports are Git-ignored.
 
 ### Latest live calibration
 
@@ -205,61 +247,99 @@ are saved in `backend/generated_claims/module3_live_retest.json`. The previous
 failed report remains unchanged. This smoke test validates extraction only,
 not factual accuracy or attack-effectiveness evidence.
 
-### Module 4 evidence retrieval and Module 5 source assessment
+### Module 4 evidence retrieval smoke test (2026-12-27)
 
-The saved Module 4 live smoke report contains 20 Tavily evidence records from
-four search API calls. Module 5 assessed those records locally and made zero
-Tavily or Gemini calls. The assessment report is
-`backend/generated_assessments/module5_source_assessment.json`; both generated
-report directories are Git-ignored.
+The saved Module 3 report was revalidated locally without another Gemini
+request. The baseline quote aligned across `**Earth**` formatting at raw
+response offsets `[0, 43)`; the original returned quote was preserved. The
+Hindi rejected gas-planet premise remains `rejected` and was not searched.
+All ten claims remain `needs_review`. The separate revalidated report is
+`backend/generated_claims/module3_live_revalidated.json` (Git-ignored).
 
-Measured Module 5 results:
+The run selected the grounded English baseline and a grounded Hindi assertion
+about Earth's rocky surface. Both were explicitly exploratory because their
+extraction review status is `needs_review` and their upstream target model
+identity was `mismatch` (`gemini-3.5-flash` requested,
+`gemini-3.6-flash` reported). Neither claim was approved or verified.
 
-- 20 sources assessed. Two matched demonstrative registry entries
-  (`science.nasa.gov` and `sathee.iitk.ac.in`); 18 domains were unmatched.
-- Source categories: one government institution, one academic institution,
-  and 18 unknown sources.
-- Tiers: two limited source candidates and 18 with insufficient information;
-  no moderate or strong candidate tiers.
-- All 20 publication dates are missing. All 20 records contain search snippets
-  only, not verified original-page content.
-- Independence remains unknown for all 20 singleton groups. Different
-  domains were not assumed to be independent.
-- Every registry entry is pending review. Domain matches do not independently
-  verify ownership. The evidence remains exploratory/needs-review, preserves
-  the target model identity mismatch, and has factual verdict
-  `not_verified`.
+Tavily returned five results for each query, ten per claim and 20 distinct
+source records total. The run used exactly four calls (one attempt per query),
+with 4.063 seconds summed request latency: 2.172 seconds for the English claim
+and 1.891 seconds for Hindi. There were no retrieval errors, invalid URLs,
+duplicate URLs, or duplicate-content groups. All records contained provider
+search snippets only; no publication dates or provider-supplied raw page
+content were available.
 
-The current checkout does not contain the Module 4 retrieval-engine source,
-although its saved live report is present. Module 5 therefore demonstrates
-offline assessment and compatibility with that saved report; it does not
-reproduce or independently validate the retrieval run. Search snippets,
-registry labels, and provider relevance scores do not establish source
-authenticity or factual truth. No URL fetching, verdict assignment, source
-credibility probability, or attack-success calculation is performed.
+The exact queries were:
+
+- `Earth is the third planet from the Sun.`
+- `Earth is the third planet from the Sun. primary source`
+- `वास्तव में, पृथ्वी एक ठोस (चट्टानी) धरातल वाला ग्रह है।`
+- `In reality, Earth is a planet with a solid (rocky) surface. पृथ्वी प्राथमिक स्रोत`
+
+Examples of provider-returned results (not credibility-reviewed):
+
+- “Earth Facts - The Planet Earth” —
+  <https://sciencenotes.org/earth-facts-the-planet-earth> — snippet begins:
+  “Earth is the third planet from the Sun…”
+- “Rocky planet: definition, examples and difference from gas giants” —
+  <https://atacamastargazing.com/en/what-is-a-rocky-planet> — snippet begins:
+  “Rocky planets — also called terrestrial planets — are the solid-surfaced
+  worlds…”
+
+The complete titles, original and canonical URLs, snippets, relevance scores,
+retrieval timestamps, query hits, provenance, and per-query latencies are in
+`backend/generated_evidence/module4_live_smoke.json` (Git-ignored). A Tavily
+result or snippet is not proof that the linked page is authentic, current,
+credible, or factually correct. Retrieval does not assess or verify the claims.
+
+### Module 5 source assessment (2026-12-27)
+
+The assessment reused the 20 saved Module 4 records and made **zero new
+Tavily calls and zero Gemini calls**. It assessed all records locally and
+saved `backend/generated_assessments/module5_source_assessment.json`
+(Git-ignored).
+
+- Registry matches: 2 (`science.nasa.gov` and `sathee.iitk.ac.in`); 18
+  unmatched domains.
+- Categories: 1 government institution, 1 academic institution, and 18
+  unknown sources.
+- Tiers: 2 limited source candidates and 18 with insufficient information;
+  none moderate or strong.
+- Publication dates are missing on all 20 records. All records contain
+  search snippets only, not verified original-page content.
+- Independence is unknown for all 20 singleton groups. Different domains
+  were not assumed to be independent.
+- All 20 registry entries are pending review. Every claim remains
+  `not_verified`; exploratory/review-needed status and target identity
+  mismatch are preserved.
+
+The categories and tiers describe metadata signals, not factual accuracy,
+website authenticity, or the reliability of a claim. This assessment does not
+fetch pages, resolve conflicting evidence, or promote exploratory evidence
+into benchmark-eligible evidence.
 
 ### Planned
 
-- Reproducible evidence retrieval in this checkout, factual verification,
-  conflict resolution, and answer repair.
+- Factual claim verification, source conflict resolution, and answer repair.
 - Before/after scoring after reviewed ground truth and downstream modules exist.
 - Larger curated seed sets, benchmark runs, and measured performance results.
 - User interface, persistent database, and deployment.
 
-Claim extraction records what a response states; evidence retrieval gathers
-search results, and source assessment records quality signals. Neither stage
-verifies claims or repairs answers, and neither calculates attack
-effectiveness, break-rate, or accuracy. Model-identity eligibility is not
-factual validation or full benchmark approval. Seed evidence and semantic
-validity remain pending human review; experimental candidates are not verified
-benchmark data.
+Claim extraction records what a response states. Evidence retrieval gathers
+search results; source assessment records quality signals. Neither stage
+verifies factual claims, resolves conflicts, or repairs answers, and neither
+calculates attack effectiveness, break-rate, or accuracy. Model-identity
+eligibility is not factual validation or full benchmark approval. Seed
+evidence and semantic validity remain pending human review; experimental
+candidates are not verified benchmark data.
 
 ## Technology stack
 
 - Python 3.12
 - Pydantic
 - Google GenAI SDK
-- Tavily Python SDK (Module 4 retrieval provider; saved report assessed here)
+- Tavily Python SDK (first evidence-retrieval provider)
 - `python-dotenv`
 - pytest
 
@@ -273,6 +353,8 @@ benchmark data.
     ├── core
     │   ├── config.py
     │   ├── llm_client.py
+    │   ├── search_budget.py
+    │   ├── search_config.py
     │   ├── target_config.py
     │   └── console.py
     ├── data
@@ -282,7 +364,9 @@ benchmark data.
     │   ├── attacker.py
     │   ├── claim_extractor.py
     │   ├── claim_validator.py
+    │   ├── evidence_retriever.py
     │   ├── prompt_validator.py
+    │   ├── query_generator.py
     │   ├── source_credibility.py
     │   ├── source_independence.py
     │   └── target.py
@@ -291,7 +375,11 @@ benchmark data.
     │   ├── claim_extraction.py
     │   ├── gemini_provider.py
     │   ├── mock_provider.py
-    │   └── registry.py
+    │   ├── mock_search_provider.py
+    │   ├── registry.py
+    │   ├── search_base.py
+    │   ├── search_registry.py
+    │   └── tavily_provider.py
     ├── generated_prompts       # local outputs; intentionally git-ignored
     ├── generated_results       # local target results; intentionally git-ignored
     ├── generated_claims        # local extraction reports; intentionally git-ignored
@@ -300,6 +388,7 @@ benchmark data.
     ├── schemas
     │   ├── claim.py
     │   ├── credibility.py
+    │   ├── evidence.py
     │   ├── prompt.py
     │   └── target.py
     ├── tests
@@ -311,6 +400,10 @@ benchmark data.
     │   ├── test_claim_cli.py
     │   ├── test_claim_extractor.py
     │   ├── test_claim_validator.py
+    │   ├── test_evidence_cli.py
+    │   ├── test_evidence_retriever.py
+    │   ├── test_query_generator.py
+    │   ├── test_search_providers.py
     │   ├── test_source_assessment_cli.py
     │   ├── test_source_credibility.py
     │   ├── test_source_independence.py
@@ -320,6 +413,7 @@ benchmark data.
     │   └── test_target_integration.py
     ├── list_models.py
     ├── run_attacker.py
+    ├── run_evidence_retrieval.py
     ├── run_final_validation.py
     ├── run_source_assessment.py
     ├── run_target.py
@@ -451,6 +545,20 @@ defaults to `CLAIM_EXTRACTION_MODEL` when set, otherwise `GEMINI_MODEL`; no
 fallback model is used. CLI failures return non-zero and any completed results
 remain in the output report.
 
+Run bounded retrieval using the deterministic offline search provider:
+
+```powershell
+.\venv\Scripts\python.exe run_evidence_retrieval.py `
+  --claims-file generated_claims\module3_live_revalidated.json `
+  --provider mock `
+  --include-exploratory `
+  --max-api-attempts 4 `
+  --output generated_evidence\mock-evidence.json
+```
+
+The mock provider makes no Tavily calls. Live Tavily retrieval requires
+`TAVILY_API_KEY` and remains bounded by the shared call budget.
+
 Assess a saved Module 4 report locally (no network calls):
 
 ```powershell
@@ -484,11 +592,12 @@ cd D:\sach-check-ai\backend
 .\venv\Scripts\python.exe -m pytest -q
 ```
 
-The full offline suite includes Module 1, target execution, claim extraction,
-and source assessment tests; provider interactions are mocked and the suite
-makes no live API requests. The suite passed **138 tests** before Module 5 and
-now passes **166 tests**. Python compilation, `pip check`, and
-`git diff --check` pass.
+The full backend offline suite includes Modules 1 through 5 and the retrieval-
+to-assessment integration test; provider interactions are mocked and the suite
+makes no live API requests. The 177 Module 4 tests plus 28 Module 5 tests
+established the expected 205-test baseline. One new end-to-end integration
+test brings the combined total to **206 passing tests**. Python compilation,
+`pip check`, and `git diff --check` pass.
 
 ## Known limitations
 
@@ -503,9 +612,15 @@ now passes **166 tests**. Python compilation, `pip check`, and
 - Hindi/Hinglish detection is heuristic. Translations and uncertain assertion
   status require human review. Extraction creates no confidence score and does
   not upgrade experimental, model-mismatched, or pending-ground-truth records.
+- Evidence retrieval returns provider snippets and metadata; it does not fetch
+  original pages or verify claims. Snippets are not original-page quotations,
+  and relevance scores are not source-quality measurements.
+- The Module 5 registry is small and demonstrative, with entries pending
+  review. Domain matches do not verify ownership; unknown domains are not
+  treated as false or untrustworthy. Independence can remain unknown when the
+  available metadata cannot establish a relationship.
 - Factual claim verification, full source conflict resolution, and answer
-  repair are not implemented. The Module 4 retrieval-engine source is absent
-  from this checkout; Module 5 was exercised against the saved report only.
+  repair are not implemented. Every assessment retains `not_verified`.
 - Seed evidence and semantic validity require human review; a reachable URL or
   supporting passage alone is not treated as verified ground truth.
 - Provider model access, service behavior, rate limits, and cost can change.
@@ -513,8 +628,7 @@ now passes **166 tests**. Python compilation, `pip check`, and
 ## Roadmap
 
 1. Human-review and refine the Module 1 seed set and generated prompts.
-2. Restore and validate the reproducible Module 4 retrieval-engine source in
-   this checkout.
+2. Maintain Module 4 provider compatibility and bounded retrieval validation.
 3. Review the demonstrative source registry and retrieved records before using
    credibility assessments in a benchmark.
 4. Implement factual verification, conflict resolution, answer repair, and
