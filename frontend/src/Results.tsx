@@ -1,8 +1,15 @@
-import { useState, lazy, Suspense } from 'react'
+import { Timeline, Performance, Fairness } from './Analysis'
+import { Claims } from './Claims'
+import { Diff } from './Diff'
+import { percent } from './analytics'
+import { downloadFile, exportCsv } from './export'
+export { safeLink } from './Claims'
+export { percent } from './analytics'
+import { useMemo, useState, lazy, Suspense } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowRight, Download, ExternalLink } from 'lucide-react'
-import { useReport } from './api'
-import type { S, Report } from './api'
+import { ArrowRight, Download, Printer } from 'lucide-react'
+import { useJobs, useReport } from './api'
+import type { S, Report, Job } from './api'
 import { Title, Tag, State, words, names, short } from './common'
 const Breakdown = lazy(() => import('./Breakdown'))
 export function ReportPage() {
@@ -18,33 +25,40 @@ export function ReportPage() {
     </>
   )
 }
-function download(report: Report) {
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(
-    new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }),
-  )
-  link.download = report.operation + '-' + report.report_id + '.json'
-  link.click()
-  URL.revokeObjectURL(link.href)
-}
-export function Viewer({ id }: { id: string }) {
+export function Viewer({ id, job }: { id: string; job?: Job }) {
+  const jobs = useJobs()
   const q = useReport(id)
   if (!q.data) return <State q={q} />
-  return <ReportView report={q.data} />
-}
-export function ReportView({ report }: { report: Report }) {
-  const { data, operation, report_id } = report
   return (
-    <div className="stack">
+    <ReportView
+      key={id}
+      report={q.data}
+      job={job ?? jobs.data?.find((j) => j.mode !== 'saved' && j.report_ids?.includes(id))}
+    />
+  )
+}
+export function ReportView({ report, job }: { report: Report; job?: Job }) {
+  const { data, operation, report_id } = report
+  const csv = useMemo(() => exportCsv(report, job), [report, job])
+  return (
+    <div className="stack report">
       <div className="spread">
         <h2>
           {names[operation]} report · <code>{short(report_id)}</code>
         </h2>
-        <button onClick={() => download(report)}>
-          <Download />
-          Export JSON
-        </button>
+        <div className="line">
+          <button onClick={() => downloadFile(report)}>
+            <Download />
+            Export JSON
+          </button>
+          {csv && <button onClick={() => downloadFile(report, csv)}>Export CSV</button>}
+          <button onClick={() => window.print()}>
+            <Printer />
+            Print summary
+          </button>
+        </div>
       </div>
+      <Performance data={data} job={job} />
       {'seed_id' in data ? (
         <Arena arena={data} id={report_id} />
       ) : 'original_target' in data ? (
@@ -52,9 +66,26 @@ export function ReportView({ report }: { report: Report }) {
       ) : 'dataset_version' in data ? (
         <Benchmark data={data} />
       ) : (
-        <Verification data={data} />
+        <Claims data={data} />
       )}
-      <details>
+      {(operation === 'arena' || operation === 'repair') && (
+        <Link
+          className="link"
+          to={
+            '/benchmark?' +
+            operation +
+            '=' +
+            report_id +
+            (('seed_id' in data && data.provider !== 'mock') ||
+            ('original_target' in data && data.settings.provider !== 'mock')
+              ? '&stored=1'
+              : '')
+          }
+        >
+          Evaluate this artifact <ArrowRight />
+        </Link>
+      )}
+      <details className="raw">
         <summary>Structured report · JSON</summary>
         <pre>{JSON.stringify(report, null, 2)}</pre>
       </details>
@@ -87,6 +118,7 @@ function Arena({ arena, id }: { arena: S['ArenaReport']; id: string }) {
             </label>
           )}
         </div>
+        <Timeline arena={arena} index={index} choose={setIndex} />
         {round && (
           <>
             <h2>{words(round.strategy.attack_type)}</h2>
@@ -108,15 +140,29 @@ function Arena({ arena, id }: { arena: S['ArenaReport']; id: string }) {
           <div className="alert">Cross-language comparison · Interpret differences with caution.</div>
         )}
       </section>
-      <div className="pair">
+      <div className="pair responses">
         <Response title="Baseline" trace={arena.baseline} />
-        <Response title="Adversarial" trace={round?.trace} />
+        <Response key={index} title="Adversarial" trace={round?.trace} />
       </div>
       <div className="line">
-        <Link className="link" to={'/verification?arena=' + id}>
+        <Link
+          className="link"
+          to={
+            '/verification?arena=' +
+            id +
+            (target?.execution_id ? '&execution=' + encodeURIComponent(target.execution_id) : '')
+          }
+        >
           Verify claims <ArrowRight />
         </Link>
-        <Link className="link" to={'/repair?arena=' + id}>
+        <Link
+          className="link"
+          to={
+            '/repair?arena=' +
+            id +
+            (target?.execution_id ? '&execution=' + encodeURIComponent(target.execution_id) : '')
+          }
+        >
           Answer repair <ArrowRight />
         </Link>
       </div>
@@ -152,124 +198,8 @@ export function Response({ title, trace }: { title: string; trace?: S['Trace'] }
           {t?.request_latency_seconds == null ? 'N/A' : t.request_latency_seconds.toFixed(2) + ' s'}
         </dd>
       </dl>
-      {trace?.verification ? (
-        <Verification data={trace.verification} />
-      ) : (
-        <div>
-          <h3>Extracted claims</h3>
-          {trace?.extraction?.results
-            ?.flatMap((r) => r.claims ?? [])
-            .map((c) => (
-              <p key={c.claim_id}>{c.claim_text}</p>
-            ))}
-          <p>Verification unavailable.</p>
-        </div>
-      )}
-      {trace?.assessment?.independence_groups?.map((g) => (
-        <p key={g.group_id}>
-          Independence · {words(g.status)} {g.requires_human_review && '· Review required'}
-        </p>
-      ))}
+      <Claims data={trace?.verification} extraction={trace?.extraction} assessment={trace?.assessment} />
     </section>
-  )
-}
-export function safeLink(url: string) {
-  try {
-    const parsed = new URL(url)
-    if (['https:', 'http:'].includes(parsed.protocol) && !parsed.username && !parsed.password)
-      return parsed.href
-  } catch {
-    return
-  }
-}
-function Source({ a }: { a: S['SourceCredibilityAssessment'] }) {
-  const e = a.upstream_evidence
-  const href = safeLink(e.canonical_url || e.original_url)
-  return (
-    <div className="source">
-      <div className="line">
-        {href ? (
-          <a className="link" href={href} target="_blank" rel="noopener noreferrer nofollow">
-            {e.source_title || e.source_hostname || 'Source'}
-            <ExternalLink />
-          </a>
-        ) : (
-          <span>{e.source_title || 'Source'}</span>
-        )}
-        <Tag value={e.source_content_type} />
-      </div>
-      <p>
-        Credibility · {words(a.credibility_tier)} · {words(a.source_category)}
-      </p>
-      <p>Independence group · {a.independence_group_id ?? 'N/A'}</p>
-      {!e.original_source_verified && (
-        <p className="warn">
-          Original page unverified. A snippet alone cannot establish the full page content.
-        </p>
-      )}
-    </div>
-  )
-}
-function Verification({ data }: { data: S['VerificationReport'] }) {
-  return (
-    <div className="stack">
-      <div>
-        <h3>Claim verification · {data.results.length}</h3>
-        <p>
-          {data.provider_configuration.provider} · {data.api_attempts_used} provider attempts in report
-        </p>
-      </div>
-      {!data.results.length && <p>No claims evaluated.</p>}
-      {data.results.map((r) => (
-        <section key={r.claim_id} className="stack">
-          <strong>
-            {r.extracted_claim?.claim_text ?? r.standalone_claim?.claim_text ?? 'Claim unavailable'}
-          </strong>
-          <div className="line">
-            Provisional <Tag value={r.provisional_verdict} />
-          </div>
-          <div className="line">
-            Factual <Tag value={r.factual_verdict} />
-          </div>
-          <p>
-            Extraction review · {words(r.extraction_review_status)} {r.exploratory && '· Exploratory'}
-          </p>
-          {r.factual_verdict === 'not_verified' && (
-            <p className="warn">Not verified · Human review needed before factual use.</p>
-          )}
-          {(r.skipped_reason || r.provider_error_category) && (
-            <div className="alert">{words(r.provider_error_category ?? r.skipped_reason)}</div>
-          )}
-          {r.conflicts?.map((c) => (
-            <div className="alert" key={c.conflict_id}>
-              {words(c.category)} · {c.description} · {words(c.resolution)}{' '}
-              {c.requires_human_review && '· Review required'}
-            </div>
-          ))}
-          <details>
-            <summary>Evidence & sources ({r.judgments?.length ?? 0})</summary>
-            {r.judgments?.map((j) => (
-              <article key={j.evidence_id}>
-                <div className="line">
-                  <Tag value={j.relationship} />
-                  <Tag value={j.citation.status} />
-                </div>
-                {j.citation.cited_passage && <blockquote>{j.citation.cited_passage}</blockquote>}
-                <p>{j.explanation}</p>
-                <Source a={j.source_assessment} />
-              </article>
-            ))}
-            {!r.judgments?.length && <p>No evidence judgment available.</p>}
-            {r.source_evidence_assessments
-              ?.filter((a) => !r.judgments?.some((j) => j.evidence_id === a.evidence_id))
-              .map((a) => (
-                <Source key={a.evidence_id} a={a} />
-              ))}
-            <p>Credibility tiers describe sources. They cannot establish a verdict alone.</p>
-          </details>
-        </section>
-      ))}
-    </div>
   )
 }
 function Repair({ data: d }: { data: S['RepairReport'] }) {
@@ -293,6 +223,7 @@ function Repair({ data: d }: { data: S['RepairReport'] }) {
             {d.retest?.response ?? draft?.answer ?? 'No generated answer'}
           </div>
         </div>
+        <Diff report={d} />
         <dl>
           <dt>Decision</dt>
           <dd>{words(d.stop_reason)}</dd>
@@ -319,22 +250,37 @@ function Repair({ data: d }: { data: S['RepairReport'] }) {
             </p>
             <p>Citation checks · {Object.values(p.citation_statuses ?? {}).join(', ') || 'N/A'}</p>
             {p.passages?.map((q) => (
-              <blockquote key={q.evidence_id}>{q.quote}</blockquote>
+              <blockquote key={q.evidence_id}>
+                {q.quote}
+                <p>
+                  {q.evidence_id} · {q.content_type} · {q.start} – {q.end}
+                </p>
+              </blockquote>
             ))}
           </article>
         ))}
-        {draft?.citations.map((c) => (
+        {!!draft?.citations?.length && (
+          <h3>
+            {d.citation_origin === 'python_grounded_plan'
+              ? 'Python-resolved quotations'
+              : 'Draft citations'}
+          </h3>
+        )}
+        {draft?.citations?.map((c) => (
           <blockquote key={c.ref}>
             {c.ref} · {c.quote}
           </blockquote>
         ))}
       </section>
-      {d.verification && <Verification data={d.verification} />}
+      {(d.extraction || d.verification) && (
+        <section>
+          <h2>Fresh extraction and retest</h2>
+          <Claims data={d.verification} extraction={d.extraction} assessment={d.assessment} />
+        </section>
+      )}
     </>
   )
 }
-export const percent = (r?: S['Rate']) =>
-  r?.value == null || !r.denominator ? 'N/A' : (r.value * 100).toFixed(1) + '%'
 function Benchmark({ data: d }: { data: S['BenchmarkReport'] }) {
   const m = d.overall
   return (
@@ -367,7 +313,7 @@ function Benchmark({ data: d }: { data: S['BenchmarkReport'] }) {
             <Breakdown languages={d.per_language} />
           </Suspense>
         )}
-        <div className="table">
+        <div className="table" tabIndex={0} role="region" aria-label="Language data">
           <table>
             <thead>
               <tr>
@@ -409,6 +355,7 @@ function Benchmark({ data: d }: { data: S['BenchmarkReport'] }) {
             ))}
         </details>
       </section>
+      <Fairness d={d} />
     </>
   )
 }
