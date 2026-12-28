@@ -190,7 +190,7 @@ def usage(arenas, repairs):
         if actual and requested and actual.removeprefix("models/") != requested.removeprefix("models/"):
             summary.model_mismatches.append(identifier)
 
-    def evaluation(trace):
+    def evaluation(trace, *, reused_evidence=False):
         if trace.extraction:
             for x in trace.extraction.results:
                 m = x.extraction_model
@@ -199,7 +199,7 @@ def usage(arenas, repairs):
                         str(d.http_status_code) for d in m.request_diagnostics if d.http_status_code]
                 latency("extraction", m.request_latency_seconds)
                 model(x.result_id, m.requested_model_id, m.actual_model_id)
-        if trace.retrieval:
+        if trace.retrieval and not reused_evidence:
             latency("search", trace.retrieval.total_request_latency_seconds)
             for x in trace.retrieval.results:
                 if x.error_categories:
@@ -250,7 +250,8 @@ def usage(arenas, repairs):
             model(r.retest.execution_id, r.retest.requested_model_id, r.retest.actual_model_id,
                   r.retest.configuration.model_dump())
             latency("assisted_target", r.retest.latency_seconds)
-        evaluation(r)
+        # Repair relinks stored evidence without issuing search requests.
+        evaluation(r, reused_evidence=True)
     summary.attempts = dict(totals)
     summary.budget_events = [k for k, stop in summary.stops.items() if "budget" in stop or stop == "time_limit"]
     return summary

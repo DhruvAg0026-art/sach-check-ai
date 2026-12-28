@@ -13,7 +13,7 @@ from core.verification_config import VerificationSettings
 from engines.adaptive_attacker import live_client
 from engines.claim_extractor import ClaimExtractionEngine
 from engines.evidence_retriever import ClaimRetrievalInput
-from engines.evidence_validator import validate_claim_source_span
+from engines.evidence_validator import validate_citation, validate_claim_source_span
 from engines.repair_validator import NOTES, align, finish, key
 from engines.source_credibility import DEFAULT_REGISTRY_PATH, SourceCredibilityAssessmentEngine, load_source_registry
 from engines.verifier import EvidenceVerificationEngine
@@ -117,10 +117,9 @@ def extract(report, ledger):
     return result
 
 
-def relink(data, report, result, matches):
+def relink(sources, report, result, matches):
     run = uid()
     rows = []
-    sources = {a.evidence_id: a.upstream_evidence for a in data.assessment.assessments}
     for claim in result.claims:
         old = matches.get(claim.claim_id)
         grounded = validate_claim_source_span(claim, result.source_text) == "valid"
@@ -132,9 +131,20 @@ def relink(data, report, result, matches):
                 if old.action == "correct" and (not p.quote.startswith(old.replacement)
                                                  or key(claim.claim_text) != key(old.replacement)):
                     continue
+                source = sources[p.evidence_id]
+                check = validate_citation(claim, source, p.quote)
+                if (source.evidence_id != p.evidence_id or source.claim_id != old.claim_id
+                        or source.original_url != p.url or source.retrieval_run_id != report.source_ids["retrieval"]
+                        or check.status != "grounded" or check.source_content_sha256 != p.content_sha256
+                        or (check.source_start_offset, check.source_end_offset) != (p.start, p.end)
+                        or check.source_content_type != p.content_type
+                        or (source.applicable_jurisdiction, source.effective_date, source.expiration_date,
+                            source.policy_version) != (p.jurisdiction, p.effective_date, p.expiration_date,
+                                                       p.policy_version)):
+                    raise ValueError("Stored evidence no longer matches the grounded repair plan")
                 eid = uid()
                 report.evidence_links[eid] = p.evidence_id
-                records.append(sources[p.evidence_id].model_copy(update={
+                records.append(source.model_copy(update={
                     "evidence_id": eid, "claim_id": claim.claim_id, "retrieval_run_id": run,
                 }))
         rows.append(RetrievalResultInput(
@@ -166,12 +176,21 @@ def synthetic_judge(report):
 
 
 def evaluate(data, report, ledger):
-    result = extract(report, ledger)
+    extract(report, ledger)
     ledger.checkpoint()
+    sources = {a.evidence_id: a.upstream_evidence for a in data.assessment.assessments}
+    evaluate_extraction(sources, report, ledger)
+
+
+def evaluate_extraction(sources, report, ledger):
+    """Run the verification stage from a completed extraction without replaying it."""
+    result, = report.extraction.results
+    if result.status != "success" or result.source_text != report.draft.answer or report.verification:
+        raise ValueError("Expected a matching completed extraction awaiting verification")
     ledger.check()
     matches = align(report, result.claims)
     if result.claims:
-        report.retrieval = relink(data, report, result, matches)
+        report.retrieval = relink(sources, report, result, matches)
         engine = SourceCredibilityAssessmentEngine(load_source_registry(DEFAULT_REGISTRY_PATH))
         report.assessment = engine.assess_report(report.retrieval)
         ledger.checkpoint()

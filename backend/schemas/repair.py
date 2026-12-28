@@ -79,6 +79,17 @@ class Citation(Record):
     quote: str = Field(min_length=1, max_length=2000)
 
 
+class ModelCitation(Record):
+    ref: str = Field(min_length=1, max_length=200)
+    # Older provider responses may also include an excerpt.
+    quote: str | None = Field(default=None, min_length=1, max_length=2000)
+
+
+class ModelDraft(Record):
+    answer: str = Field(min_length=1, max_length=100000)
+    citations: list[ModelCitation] = Field(max_length=40)
+
+
 class Draft(Record):
     answer: str = Field(min_length=1, max_length=100000)
     citations: list[Citation] = Field(max_length=40)
@@ -138,6 +149,9 @@ class RepairReport(Record):
     generation_latency_seconds: float = 0
     diagnostics: list[RequestDiagnostic] = Field(default_factory=list)
     raw_generated_response: str | None = None
+    model_citations: list[ModelCitation] = Field(default_factory=list)
+    resolved_evidence_refs: dict[str, str] = Field(default_factory=dict)
+    citation_origin: Literal["python_grounded_plan"] | None = None
     draft: Draft | None = None
     local_checks_passed: bool | None = None
     validated_output: Draft | None = None

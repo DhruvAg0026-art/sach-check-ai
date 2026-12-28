@@ -22,7 +22,17 @@ def save(report, path):
             stream.write(report.model_dump_json(indent=2).encode("utf-8"))
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temp, path)
+        # Windows readers can briefly hold the previous checkpoint without
+        # delete sharing. Retry only the rename, never the provider request.
+        for delay in (0, 0.05, 0.15, 0.4, 1.0):
+            if delay:
+                time.sleep(delay)
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32, 33) or delay == 1.0:
+                    raise
     finally:
         temp.unlink(missing_ok=True)
 

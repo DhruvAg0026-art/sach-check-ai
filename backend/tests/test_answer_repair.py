@@ -1,7 +1,7 @@
 """Synthetic end-to-end scenarios. No production credentials, websites or source approvals."""
 import pytest
 
-from core.adaptive_config import Ledger, Limits, Usage
+from core.adaptive_config import Ledger, Limits, StopArena, Usage
 from core.llm_client import RequestAttemptBudget
 from core.repair_config import RepairSettings
 from core.search_budget import SearchCallBudget
@@ -20,13 +20,13 @@ from engines.target import TargetExecutionEngine
 from engines.verifier import EvidenceVerificationEngine
 from providers.mock_provider import MockTargetProvider
 from providers.mock_search_provider import MockSearchProvider
-from providers.repair_provider import MockRepairProvider, payload
+from providers.repair_provider import MockRepairProvider, payload, resolve_citations
 from providers.search_base import SearchHit, SearchResponse
 from providers.verification_provider import MockVerificationProvider
 from schemas.claim import ClaimReviewStatus
 from schemas.credibility import CredibilityTier, EvidenceRetrievalReportInput, RegistryMatchStatus
 from schemas.prompt import AdversarialPrompt, SeedQuestion
-from schemas.repair import Citation, Draft, Inputs, RepairReport
+from schemas.repair import Citation, Draft, Inputs, ModelDraft, RepairReport
 from schemas.verification import ConflictAssessment, SemanticEvidenceJudgmentBatch
 
 ORIGINAL = "Earth is the fourth planet from the Sun."
@@ -98,6 +98,16 @@ def run(data, tmp_path, **options):
     return RepairReport.model_validate_json(path.read_bytes())
 
 
+def test_benchmark_usage_with_relinked_evidence(data, tmp_path):
+    from engines.benchmark_engine import usage
+
+    report = run(data, tmp_path)
+    assert report.retrieval.results and report.verification.results
+    summary = usage([], [report])
+    assert summary.attempts.get("search", 0) == 0
+    assert summary.stops[report.repair_id] == report.stop_reason
+
+
 def test_synthetic_corrected_ordinal(data, tmp_path):
     snapshot = data.model_dump_json()
     report = run(data, tmp_path)
@@ -126,6 +136,39 @@ def test_confirmed_number_requires_reviewed_contrast(tmp_path):
     assert report.comparison.status == "inconclusive"
     unreviewed = fixture("The sample weighs 4 kg.", passage="The sample weighs 3 kg.", reviewed=False)
     assert plan(unreviewed)[0].action != "correct"
+
+
+@pytest.mark.parametrize("excerpt", [None, "The sample weighs 3 kg.", "The sample weighs 3 kg. It is not 4 kg."])
+def test_provider_ref_preserves_complete_grounded_contrast(tmp_path, excerpt):
+    full = "The sample weighs 3 kg. It is not 4 kg."
+    report = run(fixture("The sample weighs 4 kg.", passage=full), tmp_path)
+    expected = authorized_draft(report.original_response, report.plan, "english")
+    refs, _ = payload(report, expected)
+    wire = ModelDraft(answer=expected.answer, citations=[dict(ref="E1", quote=excerpt)])
+    resolved = resolve_citations(report, expected, refs, wire)
+    assert report.model_citations[0].quote == excerpt
+    assert report.citation_origin == "python_grounded_plan"
+    assert report.resolved_evidence_refs == refs
+    assert resolved.citations[0].quote == full
+    assert validate(resolved, expected, report.plan) == []
+    resolved.citations[0].quote = "The sample weighs 3 kg."
+    assert "ungrounded_quotation" in validate(resolved, expected, report.plan)
+
+
+@pytest.mark.parametrize("citations", [
+    [], [{"ref": "E2"}], [{"ref": "E1"}, {"ref": "E1"}],
+    [{"ref": "E1", "quote": "3 kg"}],
+    [{"ref": "E1", "quote": "The sample weighs 4 kg."}],
+    [{"ref": "E1", "quote": "The sample weighs 3 lb."}],
+])
+def test_reference_resolution_rejects_unsafe_input(tmp_path, citations):
+    report = run(fixture("The sample weighs 4 kg.", passage="The sample weighs 3 kg. It is not 4 kg."), tmp_path)
+    expected = report.draft
+    refs, _ = payload(report, expected)
+    with pytest.raises(StopArena, match="citation_validation_failed"):
+        resolve_citations(report, expected, refs, ModelDraft(answer=expected.answer, citations=citations))
+    assert report.validation == "rejected" and not report.local_checks_passed
+    assert not report.resolved_evidence_refs
 
 
 def test_scope_metadata_veto(data):
@@ -184,6 +227,50 @@ def test_new_error_rejected(data, tmp_path):
     assert report.comparison.status == "regression_detected"
     assert not report.retrieval.results[1].evidence
     assert report.validated_output is None
+
+
+def test_resume_extraction_rechecks_evidence_without_regenerating(tmp_path):
+    from engines.retest_engine import evaluate_extraction
+    from schemas.repair import Comparison
+
+    data = fixture("The sample weighs 4 kg.", passage="The sample weighs 3 kg. It is not 4 kg.")
+    saved = run(data, tmp_path)
+    source = data.assessment.assessments[0].upstream_evidence
+    ledger = Ledger(Limits(), Usage(), lambda: None)
+    for text in [source.raw_content + " Changed qualifier.", source.raw_content]:
+        report = saved.model_copy(deep=True)
+        report.comparison = Comparison(original_claim_ids=saved.comparison.original_claim_ids)
+        report.retrieval = report.assessment = report.verification = None
+        report.evidence_links = {}
+        records = {source.evidence_id: source.model_copy(update={"raw_content": text})}
+        if text != source.raw_content:
+            with pytest.raises(ValueError, match="grounded repair plan"):
+                evaluate_extraction(records, report, ledger)
+        else:
+            evaluate_extraction(records, report, ledger)
+            assert report.extraction == saved.extraction
+            assert report.verification.results[0].provisional_verdict == "supported"
+            assert not ledger.usage.attempts
+
+
+def test_windows_checkpoint_lock_only_repeats_rename(tmp_path, monkeypatch):
+    from engines import arena_orchestrator as storage
+    real = storage.os.replace
+    calls = []
+
+    def replace(src, dest):
+        calls.append(src)
+        if len(calls) == 1:
+            exc = PermissionError()
+            exc.winerror = 5
+            raise exc
+        real(src, dest)
+
+    monkeypatch.setattr(storage.os, "replace", replace)
+    path = tmp_path / "checkpoint.json"
+    storage.save(Usage(attempts={"repair": 1}), path)
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert Usage.model_validate_json(path.read_bytes()).gemini == 1
 
 
 def test_insufficient_abstain(tmp_path):

@@ -44,20 +44,22 @@ class StopOnSearchError(SearchProvider):
     """Prevent Module 4 from issuing another claim query after a permanent error."""
     uses_api = True
 
-    def __init__(self, provider, budget):
+    def __init__(self, provider, budget, stop_on_provider_error=False):
         self.provider, self.budget, self.name = provider, budget, provider.name
+        self.stop_on_provider_error = stop_on_provider_error
 
     def search(self, request):
         try:
             return self.provider.search(request)
         except SearchProviderError as exc:
-            if not exc.retryable:
+            if self.stop_on_provider_error or not exc.retryable:
                 self.budget.max_calls = self.budget.calls_used
             raise
 
 
 class Pipeline:
-    def __init__(self, seed, ledger, synthetic):
+    def __init__(self, seed, ledger, synthetic, *, stop_on_provider_error=False):
+        self.stop_on_provider_error = stop_on_provider_error
         self.seed, self.ledger, self.synthetic = seed, ledger, synthetic
         self.settings = (TargetSettings(provider="mock", model="synthetic-target", max_attempts=1)
                          if synthetic else TargetSettings.from_env(provider_override="gemini", max_attempts_override=1))
@@ -119,7 +121,8 @@ class Pipeline:
             budget = self.ledger.searches()
             settings = SearchSettings.from_env(provider_override="tavily", max_attempts_override=1)
             settings = replace(settings, total_timeout_seconds=self.ledger.timeout(settings.total_timeout_seconds))
-            provider = StopOnSearchError(create_search_provider("tavily", settings), budget)
+            provider = StopOnSearchError(create_search_provider("tavily", settings), budget,
+                                         self.stop_on_provider_error)
         engine = EvidenceRetrievalEngine(provider, settings, attempt_budget=budget, max_queries_per_claim=1)
         return engine.run(claims, include_exploratory=True)
 
@@ -141,6 +144,7 @@ class Pipeline:
             budget = self.ledger.requests("verification", len(claims))
             provider = create_verification_provider(settings, attempt_budget=budget)
         engine = EvidenceVerificationEngine(provider, settings, attempt_budget=budget,
+                                            stop_on_provider_error=self.stop_on_provider_error,
                                             include_exploratory=True)
         return engine.run(claims, evidence, trace.assessment, claim_report_id=trace.extraction.report_id)
 
@@ -190,6 +194,8 @@ class Pipeline:
         for row in trace.retrieval.results:
             if "permanent_api_error" in row.error_categories:
                 fail("permanent_api_error")
+            if self.stop_on_provider_error and row.error_categories:
+                fail(row.error_categories[0])
             if row.status == "budget_exhausted":
                 raise StopArena("search_budget_exhausted")
             if row.status in ("failed", "timeout", "rate_limited"):
