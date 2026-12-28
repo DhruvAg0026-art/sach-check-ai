@@ -70,13 +70,16 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
   const questions = seeds.data?.filter((s) => !category || s.category === category) ?? []
   const seed = questions.find((s) => s.question_id === selection) ?? questions[0]
   const [language, setLanguage] = useState<S['Language']>('english')
-  const [mode, setMode] = useState<Mode>('mock')
+  const offlineSelection = kind === 'benchmark' && params.get('stored') === '1'
+  const [mode, setMode] = useState<Mode>(offlineSelection ? 'saved' : 'mock')
   const [artifact, setArtifact] = useState(params.get('arena') ?? '')
-  const [execution, setExecution] = useState('')
+  const [execution, setExecution] = useState(params.get('execution') ?? '')
   const [repair, setRepair] = useState<'A' | 'B'>('A')
   const [replay, setReplay] = useState('')
-  const [chosen, setChosen] = useState<string[]>([])
-  const [score, setScore] = useState(false)
+  const [chosen, setChosen] = useState<string[]>(() =>
+    ['arena', 'repair'].map((k) => params.get(k) ?? '').filter((v) => /^[a-f0-9]{64}$/.test(v)),
+  )
+  const [score, setScore] = useState(offlineSelection)
   const [rounds, setRounds] = useState(1),
     [claims, setClaims] = useState(1)
   const [gemini, setGemini] = useState(caps.limits.max_gemini_attempts ?? 0)
@@ -526,7 +529,7 @@ export function JobPage() {
             {job.mode === 'saved' && <p>Saved inputs · This job made no new provider calls.</p>}
           </section>
           {job.report_ids?.map((key) => (
-            <Viewer key={key} id={key} />
+            <Viewer key={key} id={key} job={job} />
           ))}
           {terminal(job.status) && (
             <Link className="link" to={'/' + job.operation}>

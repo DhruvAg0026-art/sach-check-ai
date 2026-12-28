@@ -725,12 +725,71 @@ disabled, exercises mock and saved workflows, captures 390, 768 and
 servers. It does not read the developer's saved reports. Unit tests use
 mocked HTTP responses. Keep screenshots and generated artifacts out of Git.
 
+### Module 12 interactive evaluation dashboard
+
+Use the Module 11 PowerShell startup commands above. The dashboard uses
+the same routes, typed API contracts, offline fixtures and local Chrome
+smoke harness. No new credentials, services or dependencies are needed.
+
+#### Demonstration
+
+1. Open AI Arena, choose the Earth question and Hindi, and start a mock
+   run. Follow the actual stages on the job page. Select a round to see
+   its candidate checks, selected prompt, target status and adaptive feedback.
+2. Compare the baseline and adversarial responses. Filter their claims by
+   category, provisional verdict or extraction review. Select a claim, open
+   Source details, then open Conflict inspector for linked records and the
+   recorded decision. Missing conflicts do not establish consensus.
+3. Use Verify claims or Answer repair from the selected round. Confirm the
+   selected execution before submitting. A review gate can stop generation.
+   Where a draft exists, the word diff highlights edits and lists retained
+   qualifiers from the comparison. Long revisions use a bounded middle-block
+   comparison. Neither an edit nor passing citation checks establishes a
+   factual improvement. Model references and resolved quotes are distinct.
+4. Use Evaluate this artifact to preselect the report for offline scoring.
+   Select related inputs only once per run. Inspect exclusion reasons and
+   switch between all language cases and matched groups. Use History to
+   search metadata or reopen a report without starting a new experiment.
+5. Export the original API envelope as JSON, download available claim or
+   benchmark rows as UTF-8 CSV, or print the current summary. CSV quotes
+   fields and prefixes formula-like text with an apostrophe. Benchmark rates
+   repeated on case rows refer to the entire report. Use JSON for the full
+   record across rounds and claims. Keep exported evidence private.
+
+#### Metric scope
+
+| Readout | Definition |
+|---|---|
+| Session experiments | Distinct arena jobs in the selected mock or live mode among up to 100 retained jobs. Deduplicated by published report ID or job ID while unpublished. Saved reopens and other operations are excluded. |
+| Completed, partial and failed | Counts by exact job status within that scope. Active and cancelled jobs also contribute to the experiment count. |
+| Attempts and latency | New Gemini attempts and Tavily searches summed over that session scope. The overview shows the baseline target request duration in seconds from the most recent published experiment in scope. Mock timing is local. |
+| Operation details | Original request durations, recorded attempts and requested versus reported IDs when available. Saved job elapsed time is separate. Repair reuses evidence. Benchmark history is supplied by the backend and is never added to current job totals. |
+| Snapshot and coverage | One selected offline benchmark, independent of the session mode filter. Eligible reviewed pairs divided by dataset cases. Exclusion reasons count observations once per reason and may overlap. |
+| Accuracy and attack success | Correct baseline or adversarial answers per eligible pair. Attack successes use only eligible pairs with a correct baseline as denominator. |
+| Precision, recall and F1 | Backend error detection rates with factual error positive. Precision uses predicted positives, recall uses actual positives, and F1 uses twice true positives divided by twice true positives plus both types of false classifications. |
+| Repair | Corrected and introduced error counts across eligible direct repairs. No improvement is established without eligible comparisons. Assisted retests have changed context. |
+| Claims | Provisional distribution among currently filtered claims within one execution. Missing verification stays unavailable. Source details preserve recorded offset and grounding labels. Registry status describes a publisher, not truth. |
+| Languages | Per-language cases, exclusions and reviewed rates. Descriptive gaps are analyzer-supplied maximum minus minimum across matched triads, displayed in percentage points. The current analyzer requires at least five matched groups and five denominator observations per language. |
+
+N/A means unavailable or undefined. A measured zero with a positive
+denominator remains zero. The isolated smoke run yielded **0/15 eligible
+pairs**, zero matched groups and an inconclusive repair requiring human
+review. No accuracy, attack success or language gap can be concluded.
+The previous live HTTP 503 remains unresolved.
+
+Report discovery has no creation timestamp. History sorts by latest
+matching job time with undated records last. Choosing an original provider
+filter reads validated local reports on demand, which can take longer for
+large archives. Stored reports retain their origin even after replay.
+Only the existing backend can supply new review decisions or eligibility.
+No custom questions or additional providers were added.
+
 ### Planned
 
 - Expand reviewed conflict and response-repair cases.
 - Independent adjudication of matched before/after cases.
 - Larger curated seed sets, benchmark runs, and measured performance results.
-- Advanced analysis, persistent database, and deployment.
+- Expanded reviewed data, persistent database, and deployment.
 
 Claim extraction records what a response states. Evidence retrieval gathers
 search results; source assessment records quality signals. Neither stage

@@ -1,3 +1,4 @@
+import { Dashboard, ReportBrowser } from './Dashboard'
 import { useEffect, useState, useRef } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -11,11 +12,7 @@ import {
   Moon,
   ChevronRight,
   ArrowUpRight,
-  Activity,
   Layers,
-  CheckCircle2,
-  CircleDashed,
-  CircleX,
   BookOpen,
   ArrowRight,
   PanelLeft,
@@ -212,15 +209,6 @@ function Overview() {
     jobs = useJobs(),
     reports = useReports()
   const items = jobs.data ?? []
-  const metrics = [
-    { name: 'Session jobs', Icon: Activity, tone: '', count: jobs.data?.length },
-    ...['completed', 'partial', 'failed'].map((s, i) => ({
-      name: words(s),
-      Icon: [CheckCircle2, CircleDashed, CircleX][i],
-      tone: ['good', 'warn', 'bad'][i],
-      count: jobs.data?.filter((j) => j.status === s).length,
-    })),
-  ]
   return (
     <>
       <section className="hero">
@@ -236,17 +224,7 @@ function Overview() {
           </Link>
         </div>
       </section>
-      <div className="metrics">
-        {metrics.map(({ name, Icon, tone, count }) => (
-          <section key={name}>
-            <div className="spread">
-              <span>{name}</span>
-              <Icon className={tone} />
-            </div>
-            <b>{count ?? '—'}</b>
-          </section>
-        ))}
-      </div>
+      <Dashboard jobs={jobs.data} items={reports.data} />
       <div className="cols">
         <div className="stack">
           <section>
@@ -315,7 +293,7 @@ function Overview() {
 function HistoryPage() {
   const jobs = useJobs(),
     reports = useReports()
-  const [op, setOp] = useState('')
+
   return (
     <>
       <Title
@@ -328,24 +306,9 @@ function HistoryPage() {
         {jobs.data && <JobRows items={jobs.data} />}
       </section>
       <section>
-        <div className="spread">
-          <h2>Stored reports</h2>
-          <select aria-label="Filter reports" value={op} onChange={(e) => setOp(e.target.value)}>
-            <option value="">All operations</option>
-            {Object.entries(names).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </div>
+        <h2>Stored reports</h2>
         <State q={reports} />
-        {reports.data && (
-          <ReportRows
-            jobs={jobs.data}
-            items={ordered(reports.data, jobs.data ?? []).filter((i) => !op || i.operation === op)}
-          />
-        )}
+        {reports.data && <ReportBrowser items={reports.data} jobs={jobs.data ?? []} />}
       </section>
     </>
   )

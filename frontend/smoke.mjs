@@ -72,6 +72,7 @@ try {
   }
   async function capture(name, width) {
     await p.setViewportSize({ width, height: width === 390 ? 844 : 1000 })
+    await p.evaluate(() => window.scrollTo(0, 0))
     await delay(300)
     const overflow = await p.evaluate(() =>
       document.documentElement.scrollWidth > innerWidth
@@ -107,10 +108,28 @@ try {
   assert.equal(job.status, 'completed')
   assert.ok(job.completed_stages.includes('verification'))
   console.log('Arena stages', job.completed_stages.length)
+  const csvFile = p.waitForEvent('download')
+  await click('Export CSV')
+  const csv = await csvFile
+  assert.match(csv.suggestedFilename(), /\.csv$/)
+  assert.equal(await csv.failure(), null)
+  await p.emulateMedia({ media: 'print' })
+  const summary = await p.pdf({ format: 'A4' })
+  assert.ok(summary.length > 1000)
+  await p.emulateMedia({ media: 'screen' })
   await p.reload()
   await see('Export JSON')
   await capture('comparison', 1440)
+  await p.locator('.performance summary').click()
+  await p.locator('.tree details summary').first().click()
+  await p.locator('.conflict summary').first().click()
+  await p
+    .getByRole('combobox', { name: 'Classification', exact: true })
+    .first()
+    .selectOption({ index: 1 })
+  await capture('evidence', 1440)
   await capture('comparison-mobile', 390)
+  console.log('CSV, print, claim filter, source and conflict controls passed')
   await click('Open navigation')
   await p.getByRole('link', { name: 'AI Arena', exact: true }).click()
   await click('saved')
@@ -146,13 +165,30 @@ try {
   await see('No eligible pairs. Accuracy and attack success are undefined.')
   await see('N/A')
   await capture('benchmark', 1440)
+  await click('Matched groups')
+  await p.getByLabel('Language metric').selectOption('attack_success')
+  await see('Matched language gap · N/A')
   await capture('benchmark-mobile', 390)
   await goto('reports')
   await see('Stored reports')
+  await p.getByLabel('Job provenance').selectOption('saved')
+  await p.getByLabel('Original report').selectOption('synthetic')
+  await p.getByPlaceholder('ID, operation or job date').fill(id.slice(0, 10))
+  await p.getByText(/1 reports? · Latest matching job/).waitFor()
   await capture('history', 390)
+  await p.locator('a[href="/reports/' + id + '"]').click()
+  await see('Export JSON')
+  await p.getByText('Evaluate this artifact').click()
+  await p.getByRole('checkbox', { checked: true }).waitFor()
+  assert.equal(await p.getByRole('checkbox', { checked: true }).count(), 1)
+  console.log('Saved provenance filter and benchmark deeplink passed')
   await goto('settings')
   await click('Theme · dark')
   await capture('settings', 768)
+  await goto('reports/' + id)
+  await see('Export JSON')
+  await capture('light-tablet', 768)
+  await goto('settings')
   await click('Theme · light')
   await goto('')
   await see('10 questions')
@@ -162,6 +198,31 @@ try {
   assert.ok(jobs.every((j) => j.status === 'completed' && !j.gemini_attempts && !j.tavily_attempts))
   assert.deepEqual(posts, [202, 202, 202, 202, 202])
   assert.deepEqual(errors, [])
+  const stored = await fetch(target + '/api/v1/reports').then((r) => r.json())
+  for (const item of stored) {
+    const d = await fetch(target + '/api/v1/reports/' + item.report_id)
+      .then((r) => r.json())
+      .then((r) => r.data)
+    if (item.operation === 'benchmark')
+      console.log(
+        'Cases, eligible, excluded, matched groups',
+        d.overall.cases,
+        d.overall.eligible,
+        d.overall.excluded,
+        d.matched_groups.length,
+      )
+    if (item.operation === 'repair')
+      console.log('Repair', d.stop_reason, d.validation, d.comparison.status)
+    if (item.operation === 'arena')
+      console.log(
+        'Mock target seconds',
+        d.baseline.target.request_latency_seconds,
+        'rounds',
+        d.rounds.length,
+        'verdict',
+        d.baseline.verification.results[0].factual_verdict,
+      )
+  }
   console.log({ posts, statuses, screenshots: out })
 } finally {
   await browser?.close()
