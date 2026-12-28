@@ -7,7 +7,9 @@ from time import monotonic
 from api.reports import Problem
 from core.adaptive_config import StopArena
 from schemas.api import Job
+import logging
 
+logger = logging.getLogger(__name__)
 
 def utc():
     return datetime.now(timezone.utc)
@@ -104,7 +106,11 @@ class Task:
             error = str(exc) if str(exc) in ("cancelled", "time_limit") else "budget_exhausted"
         except TimeoutError:
             error = "timeout"
-        except Exception:
+        except Exception as exc:
+            logger.error(
+                "Job failed with exception type: %s",
+                type(exc).__name__,
+            )
             error = "internal_error"
         self.finish(error)
 

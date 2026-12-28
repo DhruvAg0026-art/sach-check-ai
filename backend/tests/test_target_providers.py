@@ -290,3 +290,61 @@ def test_mock_provider_does_not_require_a_key_or_consume_attempt_budget() -> Non
     assert result.attempt_count == 0
     assert result.actual_model_id == "target-model"
     assert budget.attempts_used == 0
+
+def test_gemini_accepts_ledger_shortened_timeout():
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from core.target_config import TargetSettings
+    from core.llm_client import RequestAttemptBudget
+    from providers.gemini_provider import GeminiTargetProvider
+    from providers.base import ProviderRequest
+
+    settings = TargetSettings(
+        provider="gemini",
+        model="gemini-3.5-flash",
+        api_key="offline-test",
+        request_timeout_seconds=60,
+        total_timeout_seconds=90,
+        max_attempts=1,
+    )
+
+    transport = replace(
+        settings,
+        request_timeout_seconds=45.41,
+    )
+
+    client = Mock()
+    response = client.models.generate_content.return_value
+    response.text = "Mercury"
+    response.model_version = settings.model
+    response.candidates = []
+    response.usage_metadata = None
+    response.prompt_feedback = None
+
+    provider = GeminiTargetProvider(
+        transport,
+        client=client,
+    )
+
+    request = ProviderRequest(
+        prompt="Which planet is closest to the Sun?",
+        model_id=settings.model,
+        temperature=settings.temperature,
+        max_output_tokens=settings.max_output_tokens,
+        timeout_seconds=60,
+        total_timeout_seconds=90,
+    )
+
+    budget = RequestAttemptBudget(1)
+
+    result = provider.generate(
+        request,
+        attempt_budget=budget,
+        max_attempts=1,
+    )
+
+    assert result.text == "Mercury"
+    assert result.attempt_count == 1
+    assert budget.remaining == 0
+    assert client.models.generate_content.call_count == 1
