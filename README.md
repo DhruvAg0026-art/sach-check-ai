@@ -644,12 +644,93 @@ checkpoint. There is no automatic resume. This unauthenticated local MVP
 requires authentication, authorization, quotas, abuse controls and isolated
 storage before public deployment. CORS only controls browser access.
 
+### Module 11 React evaluation workspace
+
+The local client uses React, strict TypeScript, Vite, Tailwind CSS, React
+Router, TanStack Query, Recharts and Lucide. It was developed with Node
+24.16.0 and npm 11.13.0. Use two PowerShell terminals.
+
+Start the existing backend in terminal one.
+
+```powershell
+Set-Location D:\sach-check-ai\backend
+.\venv\Scripts\python.exe main.py
+```
+
+Install the locked frontend dependencies and start Vite in terminal two.
+
+```powershell
+Set-Location D:\sach-check-ai\frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open http://127.0.0.1:5173. Vite proxies relative /api requests to
+http://127.0.0.1:8000. For a different local port, copy the optional
+frontend/.env.example to frontend/.env.local, change API_PROXY_TARGET
+and restart Vite. Never put credentials in frontend configuration.
+Only the color theme is persisted in browser storage.
+
+| Route | Workflow |
+|---|---|
+| / | Health, recent session jobs, stored reports, modes and seed library |
+| /arena | Choose a curated question, attack language, rounds and claim cap |
+| /jobs/:id | Poll, cancel, refresh and inspect a job or its partial reports |
+| /verification | Select an arena execution and inspect judgments and sources |
+| /repair | Choose repair A or assisted retest B and inspect validation |
+| /benchmark | Evaluate offline artifacts, view language coverage and exclusions |
+| /reports | Find jobs and filter saved reports by operation |
+| /reports/:id | Read a saved report and export the returned JSON |
+| /settings | Change theme and inspect server limits and provider readiness |
+
+Start in **Mock**. Choose **Saved** and a report ID to reopen an artifact.
+For a new offline benchmark with mixed inputs, choose Saved and Evaluate
+stored artifacts. Select at most one checkpoint per original run.
+Live actions require server readiness, explicit limits and confirmation.
+The client never retries submissions automatically. Job URLs work until
+the process forgets the job. Find persisted results under History after
+a restart. Files without a matching session job have no API creation
+timestamp and are displayed without invented dates.
+
+The arena still requires curated seeds. Hindi and Hinglish affect the
+attack language. Synthetic responses may stay in English. A provisional
+judgment or registry match does not establish factual accuracy. The prior
+live 503 remains unresolved. The current 0/15 eligible pairs leave accuracy
+and attack success undefined. Charts show case counts and missing rates
+display as N/A.
+
+#### Frontend development
+
+The typed client in frontend/src/api.ts uses contracts generated directly
+from the local FastAPI OpenAPI document. App.tsx handles routing and theme,
+Experiment.tsx handles submission and polling, and Results.tsx renders
+domain reports. Source text is rendered as plain text. The language chart
+loads on demand. A production host would need an /api reverse proxy and
+SPA history fallback as well as the backend security controls above.
+
+```powershell
+Set-Location D:\sach-check-ai\frontend
+npm.cmd run contracts  # after changing API schemas, uses backend/venv
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test
+npm.cmd run build
+npm.cmd run smoke
+```
+
+The smoke command uses locally installed Google Chrome through Playwright
+Core. It starts isolated loopback FastAPI and Vite servers with live mode
+disabled, exercises mock and saved workflows, captures 390, 768 and
+1440 pixel layouts under ignored frontend/test-results and stops both
+servers. It does not read the developer's saved reports. Unit tests use
+mocked HTTP responses. Keep screenshots and generated artifacts out of Git.
+
 ### Planned
 
 - Expand reviewed conflict and response-repair cases.
 - Independent adjudication of matched before/after cases.
 - Larger curated seed sets, benchmark runs, and measured performance results.
-- User interface, persistent database, and deployment.
+- Advanced analysis, persistent database, and deployment.
 
 Claim extraction records what a response states. Evidence retrieval gathers
 search results; source assessment records quality signals. Neither stage
@@ -663,6 +744,7 @@ candidates are not verified benchmark data.
 
 - Python 3.12
 - FastAPI and Uvicorn
+- React, TypeScript, Vite, Tailwind CSS, React Router, TanStack Query, Recharts and Lucide
 - Pydantic
 - Google GenAI SDK
 - Tavily Python SDK (first evidence-retrieval provider)
@@ -1083,5 +1165,5 @@ test brings the combined total to **206 passing tests**. Python compilation,
 4. Review conflict handling, adaptive probes and repair evidence before
    comparative evaluation.
 5. Expand the curated multilingual benchmark only after the pipeline is stable.
-6. Add a UI, persistence, and deployment after core evaluation behavior is
-   validated.
+6. Expand the evaluation UI and plan persistence and deployment after
+   core evaluation behavior is validated.

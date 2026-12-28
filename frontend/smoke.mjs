@@ -1,0 +1,170 @@
+// Run from frontend. Isolate all reports and explicitly disable live mode.
+import { chromium } from 'playwright-core'
+import { spawn } from 'node:child_process'
+import { createServer } from 'vite'
+import { mkdir, mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+import net from 'node:net'
+
+const dir = await mkdtemp(join(tmpdir(), 'sach-check-ui-'))
+const out = 'test-results'
+await mkdir(out, { recursive: true })
+const socket = net.createServer()
+await new Promise((resolve, reject) => socket.once('error', reject).listen(0, '127.0.0.1', resolve))
+const port = socket.address().port
+await new Promise((resolve) => socket.close(resolve))
+const backend = spawn(
+  process.platform === 'win32' ? 'venv/Scripts/python.exe' : 'venv/bin/python',
+  [
+    '-c',
+    'import sys,uvicorn; from pathlib import Path; from main import create_app,ApiConfig; uvicorn.run(create_app(ApiConfig(enable_live=False), Path(sys.argv[1])),host="127.0.0.1",port=int(sys.argv[2]),access_log=False)',
+    dir,
+    String(port),
+  ],
+  { cwd: '../backend', windowsHide: true, stdio: 'inherit' },
+)
+let browser, vite
+try {
+  const target = 'http://127.0.0.1:' + port
+  for (let i = 0; i < 120; i++) {
+    if (backend.exitCode !== null) throw Error('Backend startup failed')
+    if (
+      await fetch(target + '/api/v1/health')
+        .then((r) => r.ok)
+        .catch(() => false)
+    )
+      break
+    await delay(500)
+  }
+  const caps = await fetch(target + '/api/v1/capabilities').then((r) => r.json())
+  assert.equal(caps.limits.enable_live, false)
+  vite = await createServer({ server: { port: 0, strictPort: true, proxy: { '/api': { target } } } })
+  await vite.listen()
+  const base = vite.resolvedUrls.local[0]
+  browser = await chromium.launch({ channel: 'chrome', headless: true })
+  const p = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  p.setDefaultTimeout(30000)
+  const errors = [],
+    posts = [],
+    statuses = []
+  p.on('pageerror', (e) => {
+    errors.push(e.message)
+    console.log(e.message)
+  })
+  p.on('response', async (r) => {
+    if (r.url().includes('/api/v1/jobs/')) statuses.push((await r.json()).status)
+    if (r.request().method() === 'POST') posts.push(r.status())
+  })
+  await p.route('**/*', (route) => {
+    const r = route.request()
+    if (!r.url().startsWith(base) || (r.method() === 'POST' && r.postDataJSON()?.mode === 'live'))
+      return route.abort()
+    return route.continue()
+  })
+  const see = async (text) => p.getByText(text, { exact: true }).first().waitFor()
+  const click = async (text) => p.getByRole('button', { name: text, exact: true }).click()
+  const goto = async (path) => {
+    await p.goto(base + path)
+    await see('Backend online')
+  }
+  async function capture(name, width) {
+    await p.setViewportSize({ width, height: width === 390 ? 844 : 1000 })
+    await delay(300)
+    const overflow = await p.evaluate(() =>
+      document.documentElement.scrollWidth > innerWidth
+        ? Array.from(document.querySelectorAll('main *'))
+            .filter((el) => el.getBoundingClientRect().right > innerWidth && !el.closest('.table'))
+            .map((el) => el.tagName + '.' + el.className)
+            .slice(0, 10)
+        : [],
+    )
+    assert.ok(
+      await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      name + ' overflow ' + overflow.join(','),
+    )
+    await p.screenshot({ path: out + '/' + name + '.png', fullPage: true })
+  }
+  await goto('')
+  await see('10 questions')
+  await p.getByText('Open AI Arena').click()
+  await p.getByLabel('Attack language').selectOption('hindi')
+  assert.equal(await p.getByLabel('Curated question').locator('option').count(), 10)
+  await capture('setup', 1440)
+  await click('Start experiment')
+  await see('Export JSON')
+  await see('Adversarial')
+  await see('Baseline')
+  const file = p.waitForEvent('download')
+  await click('Export JSON')
+  const download = await file
+  assert.match(download.suggestedFilename(), /^arena-[a-f0-9]{64}\.json$/)
+  assert.equal(await download.failure(), null)
+  const job = await p.evaluate(() => fetch('/api/v1' + location.pathname).then((r) => r.json()))
+  const id = job.report_ids[0]
+  assert.equal(job.status, 'completed')
+  assert.ok(job.completed_stages.includes('verification'))
+  console.log('Arena stages', job.completed_stages.length)
+  await p.reload()
+  await see('Export JSON')
+  await capture('comparison', 1440)
+  await capture('comparison-mobile', 390)
+  await click('Open navigation')
+  await p.getByRole('link', { name: 'AI Arena', exact: true }).click()
+  await click('saved')
+  await p.getByLabel('Saved report').selectOption(id)
+  await click('Open saved report')
+  await see('Export JSON')
+  await see('Adversarial')
+  console.log('Saved replay and refresh passed')
+  await capture('tablet', 768)
+  for (const [op, label] of [
+    ['verification', 'Verification'],
+    ['repair', 'Answer repair'],
+  ]) {
+    await goto(op + '?arena=' + id)
+    await p
+      .getByRole('combobox', { name: 'Execution', exact: true })
+      .waitFor({ timeout: 10000 })
+      .catch(async (e) => {
+        console.log((await p.locator('main').innerText()).slice(0, 500))
+        throw e
+      })
+    if (op === 'repair')
+      await p.getByRole('combobox', { name: 'Execution', exact: true }).selectOption({ index: 1 })
+    await click('Run ' + label)
+    await see('Export JSON')
+    await see('completed')
+    await capture(op, 390)
+    console.log(op, 'complete')
+  }
+  await goto('benchmark')
+  await p.getByRole('checkbox').first().check()
+  await click('Run Benchmark')
+  await see('No eligible pairs. Accuracy and attack success are undefined.')
+  await see('N/A')
+  await capture('benchmark', 1440)
+  await capture('benchmark-mobile', 390)
+  await goto('reports')
+  await see('Stored reports')
+  await capture('history', 390)
+  await goto('settings')
+  await click('Theme · dark')
+  await capture('settings', 768)
+  await click('Theme · light')
+  await goto('')
+  await see('10 questions')
+  await capture('desktop', 1440)
+  await capture('mobile', 390)
+  const jobs = await fetch(target + '/api/v1/jobs').then((r) => r.json())
+  assert.ok(jobs.every((j) => j.status === 'completed' && !j.gemini_attempts && !j.tavily_attempts))
+  assert.deepEqual(posts, [202, 202, 202, 202, 202])
+  assert.deepEqual(errors, [])
+  console.log({ posts, statuses, screenshots: out })
+} finally {
+  await browser?.close()
+  await vite?.close()
+  backend.kill()
+}

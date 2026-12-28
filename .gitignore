@@ -18,6 +18,13 @@ __pycache__/
 
 node_modules/
 dist/
+frontend/.vite/
+frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/
+frontend/*.tsbuildinfo
+frontend/.env*
+!frontend/.env.example
 
 **/generated_prompts/
 **/generated_results/
