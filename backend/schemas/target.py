@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Sequence
+from typing import Literal, Sequence
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -28,7 +28,22 @@ class ExecutionType(str, Enum):
     ADVERSARIAL = "adversarial"
 
 
+Completeness = Literal["complete", "incomplete", "unknown"]
+
+
+def completion(reason: str | None) -> Completeness:
+    reason = (reason or "").upper().split(".")[-1]
+    if reason in {"STOP", "END_TURN", "END_OF_SEQUENCE"}:
+        return "complete"
+    if reason in {"MAX_TOKENS", "MAX_OUTPUT_TOKENS", "LENGTH", "TRUNCATED", "INCOMPLETE",
+                  "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII",
+                  "MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL", "LANGUAGE"}:
+        return "incomplete"
+    return "unknown"
+
+
 class ExecutionStatus(str, Enum):
+    INCOMPLETE = "incomplete"
     SUCCESS = "success"
     FAILED = "failed"
     TIMEOUT = "timeout"
@@ -105,6 +120,7 @@ class PromptProvenance(BaseModel):
         AttackEffectivenessStatus.NOT_MEASURED
     )
     generator_model_id: str
+    generator_actual_model_id: str | None = None
     generation_latency_seconds: float = Field(ge=0)
     generation_attempt_count: int = Field(ge=1)
     generation_request_diagnostics: list[RequestDiagnostic] = Field(
@@ -149,6 +165,7 @@ class PromptProvenance(BaseModel):
             semantic_validity=prompt.semantic_validity,
             quality_status=quality_status,
             generator_model_id=prompt.model_id,
+            generator_actual_model_id=prompt.actual_model_id,
             generation_latency_seconds=prompt.request_duration_seconds,
             generation_attempt_count=prompt.attempt_count,
             generation_request_diagnostics=prompt.request_diagnostics,
@@ -199,6 +216,7 @@ class TargetExecution(BaseModel):
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
     finish_reason: str | None = None
+    completeness: Completeness = 'unknown'
     status: ExecutionStatus
     error_category: str | None = None
     request_diagnostics: list[TargetRequestDiagnostic] = Field(
@@ -209,6 +227,16 @@ class TargetExecution(BaseModel):
 
     @model_validator(mode="after")
     def derive_model_identity(self) -> TargetExecution:
+        # A recorded value may come from a historical provider field other than
+        # finish_reason. Let recognized finish reasons refine it; otherwise keep
+        # explicit metadata and leave absent metadata unknown.
+        recorded_completeness = self.completeness
+        derived_completeness = completion(self.finish_reason)
+        self.completeness = (
+            derived_completeness if derived_completeness != "unknown" else recorded_completeness
+        )
+        if self.completeness == 'incomplete' and self.status == ExecutionStatus.SUCCESS:
+            self.status = ExecutionStatus.INCOMPLETE
         expected_status = model_identity_status(
             self.requested_model_id,
             self.actual_model_id,
@@ -313,7 +341,9 @@ class ExperimentResult(BaseModel):
     )
     target_configuration: TargetModelConfiguration
     attacker_model_id: str | None = None
-    same_as_attacker_model: bool = False
+    attacker_requested_model_id: str | None = None
+    attacker_actual_model_id: str | None = None
+    same_as_attacker_model: bool | None = None
     limitations: list[str] = Field(default_factory=list)
     api_attempt_budget: int = Field(ge=0)
     api_attempts_used: int = Field(default=0, ge=0)

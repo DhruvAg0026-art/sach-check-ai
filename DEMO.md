@@ -86,4 +86,9 @@ Module 13 offline validation passed 381 backend and 35 frontend tests,
 Python compilation, pip check, TypeScript, lint and production build.
 Chrome exercised six local job submissions including a synthetic custom
 question, report inspection and saved replay. No Gemini or Tavily calls
-were made during offline validation. Custom live validation awaits approval.
+were made during offline validation. The approved custom live run took 19.75 seconds,
+used two Gemini attempts and no Tavily calls. The requested gemini-3.5-flash
+target reported gemini-3.6-flash and stopped at MAX_TOKENS. Extraction then
+returned HTTP 503. No evidence, verification or adversarial response followed.
+The saved report now shows the truncation warning. New runs stop before
+extracting from known incomplete answers. Any new live run needs fresh approval.

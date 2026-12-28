@@ -348,6 +348,8 @@ class ClaimExtractionEngine:
             execution_id=execution.execution_id,
             seed_id=execution.seed_id,
             prompt_id=execution.adversarial_prompt_id,
+            attacker_requested_model_id=(prompt_provenance.generator_model_id if prompt_provenance else experiment.attacker_model_id),
+            attacker_actual_model_id=(prompt_provenance.generator_actual_model_id if prompt_provenance else None),
             attacker_model_id=(
                 experiment.attacker_model_id
                 or (

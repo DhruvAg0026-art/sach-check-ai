@@ -402,3 +402,15 @@ def test_no_overwrite_and_no_silent_model(data, tmp_path):
     with pytest.raises(ValueError):
         run_repair(data, settings, Limits(), path)
     assert path.read_text() == "original"
+
+
+def test_incomplete_assisted_target_stops_before_extraction(data, tmp_path):
+    from providers.base import ProviderResponse
+    class Limited:
+        def generate(self, *args, **kwargs):
+            return ProviderResponse("unfinished", "test", 1, finish_reason="MAX_TOKENS")
+    result = run(data, tmp_path, mode="B", target_provider=Limited())
+    assert result.stop_reason == "incomplete_response"
+    assert result.retest.response == "unfinished" and result.retest.completeness == "incomplete"
+    assert result.retest.finish_reason == "MAX_TOKENS"
+    assert not result.extraction and not result.comparison.eligible

@@ -267,6 +267,8 @@ export interface components {
             semantic_validity?: components["schemas"]["SemanticValidity"];
             /** Model Id */
             model_id: string;
+            /** Actual Model Id */
+            actual_model_id?: string | null;
             /** Request Duration Seconds */
             request_duration_seconds: number;
             /** Attempt Count */
@@ -638,6 +640,16 @@ export interface components {
              */
             custom_questions?: boolean;
             /**
+             * Direct Repair Ready
+             * @default false
+             */
+            direct_repair_ready?: boolean;
+            /**
+             * Assisted Retest Ready
+             * @default false
+             */
+            assisted_retest_ready?: boolean;
+            /**
              * Max Rounds
              * @default 3
              */
@@ -679,7 +691,7 @@ export interface components {
          * CitationStatus
          * @enum {string}
          */
-        CitationStatus: "grounded" | "not_found" | "ambiguous" | "missing" | "rejected_evidence_id" | "duplicate_judgment";
+        CitationStatus: "redacted" | "grounded" | "not_found" | "ambiguous" | "missing" | "rejected_evidence_id" | "duplicate_judgment";
         /** CitationValidation */
         CitationValidation: {
             status: components["schemas"]["CitationStatus"];
@@ -870,6 +882,10 @@ export interface components {
             prompt_id?: string | null;
             /** Attacker Model Id */
             attacker_model_id?: string | null;
+            /** Attacker Requested Model Id */
+            attacker_requested_model_id?: string | null;
+            /** Attacker Actual Model Id */
+            attacker_actual_model_id?: string | null;
             execution_type?: components["schemas"]["ExecutionType"] | null;
             response_language?: components["schemas"]["Language"] | null;
             /** Target Provider */
@@ -896,7 +912,7 @@ export interface components {
          * ClaimSourceSpanStatus
          * @enum {string}
          */
-        ClaimSourceSpanStatus: "exact" | "formatting_aligned" | "ambiguous" | "not_found";
+        ClaimSourceSpanStatus: "redacted" | "exact" | "formatting_aligned" | "ambiguous" | "not_found";
         /** ClaimVerificationResult */
         ClaimVerificationResult: {
             /** Claim Id */
@@ -1434,7 +1450,7 @@ export interface components {
          * ExecutionStatus
          * @enum {string}
          */
-        ExecutionStatus: "success" | "failed" | "timeout" | "rate_limited" | "blocked" | "empty_response" | "budget_exhausted";
+        ExecutionStatus: "incomplete" | "success" | "failed" | "timeout" | "rate_limited" | "blocked" | "empty_response" | "budget_exhausted";
         /**
          * ExecutionType
          * @enum {string}
@@ -1468,6 +1484,8 @@ export interface components {
             semantic_validity?: "pending_review";
             /** Model Id */
             model_id: string;
+            /** Actual Model Id */
+            actual_model_id?: string | null;
             /** Request Duration Seconds */
             request_duration_seconds: number;
             /** Attempt Count */
@@ -1865,9 +1883,9 @@ export interface components {
             /** Quote */
             quote: string;
             /** Start */
-            start: number;
+            start: number | null;
             /** End */
-            end: number;
+            end: number | null;
             /** Content Type */
             content_type: string;
             /** Content Sha256 */
@@ -1952,6 +1970,8 @@ export interface components {
             attack_effectiveness?: components["schemas"]["AttackEffectivenessStatus"];
             /** Generator Model Id */
             generator_model_id: string;
+            /** Generator Actual Model Id */
+            generator_actual_model_id?: string | null;
             /** Generation Latency Seconds */
             generation_latency_seconds: number;
             /** Generation Attempt Count */
@@ -2401,6 +2421,14 @@ export interface components {
             configuration: components["schemas"]["TargetModelConfiguration"];
             /** Response */
             response?: string | null;
+            /** Finish Reason */
+            finish_reason?: string | null;
+            /**
+             * Completeness
+             * @default unknown
+             * @enum {string}
+             */
+            completeness?: "complete" | "incomplete" | "unknown";
             /**
              * Identity Match
              * @default false
@@ -2979,6 +3007,12 @@ export interface components {
             output_tokens?: number | null;
             /** Finish Reason */
             finish_reason?: string | null;
+            /**
+             * Completeness
+             * @default unknown
+             * @enum {string}
+             */
+            completeness?: "complete" | "incomplete" | "unknown";
             status: components["schemas"]["ExecutionStatus"];
             /** Error Category */
             error_category?: string | null;
@@ -3211,6 +3245,10 @@ export interface components {
             prompt_id?: string | null;
             /** Attacker Model Id */
             attacker_model_id?: string | null;
+            /** Attacker Requested Model Id */
+            attacker_requested_model_id?: string | null;
+            /** Attacker Actual Model Id */
+            attacker_actual_model_id?: string | null;
             /** Execution Type */
             execution_type?: string | null;
             /** Response Language */

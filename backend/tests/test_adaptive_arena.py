@@ -317,3 +317,40 @@ def test_live_adapters_with_offline_transport(seed, tmp_path, monkeypatch):
     assert len(calls) == report.usage.gemini == 8
     assert report.usage.attempts == dict(generation=1, semantic=1, target=2, extraction=2,
                                          verification=2, search=2)
+
+
+@pytest.mark.parametrize("problem", ["cancelled", "time_limit", "attempt_budget_exhausted", "transient_api_error"])
+def test_partial_baseline_resume_never_generates(run, seed, tmp_path, problem):
+    run.rounds.clear()
+    run.stop_reason = problem
+    run.usage.attempts.update(verification=1)
+    run.limits.max_gemini_attempts = 2
+    if problem in ("cancelled", "time_limit"):
+        run.baseline.verification.results.clear()
+    else:
+        run.baseline.verification.results[0].provider_error_category = problem
+    path = tmp_path / "incomplete.json"
+    path.write_text(run.model_dump_json(), encoding="utf8")
+    report = Arena(seed, resume(path, run.limits), tmp_path / "next.json").run()
+    assert not report.rounds and report.usage.attempts == run.usage.attempts
+    assert report.stop_reason in ("incomplete_checkpoint", "verification_budget_exhausted", "execution_failed")
+
+
+def test_partial_search_is_not_reissued(run, seed, tmp_path, monkeypatch):
+    from engines.arena_pipeline import Pipeline
+    run.rounds.clear()
+    run.baseline.verification = run.baseline.assessment = None
+    run.baseline.retrieval.results.clear()
+    monkeypatch.setattr(Pipeline, "retrieve", lambda *args: pytest.fail("replayed search"))
+    assert Arena(seed, run, tmp_path / "next.json").run().stop_reason == "incomplete_checkpoint"
+
+
+def test_baseline_omissions_must_match_cap(run):
+    from engines.arena_pipeline import check_verification
+    trace = run.baseline
+    claims = trace.extraction.results[0].claims
+    claims.append(claims[0].model_copy(update={"claim_id": "zz-omitted", "source_span_valid": False}))
+    trace.omitted_claims = {"zz-omitted": "per_response_cap"}
+    check_verification(trace, 1)
+    with pytest.raises(StopArena):
+        check_verification(trace, 2)

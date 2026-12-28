@@ -300,6 +300,7 @@ class EvidenceRetrievalEngine:
         max_queries_per_claim: int | None = None,
         output_path: Path | None = None,
         query_generator: SearchQueryGenerator | None = None,
+        on_result=None,
     ) -> None:
         selected_queries = (
             settings.max_queries_per_claim
@@ -316,6 +317,7 @@ class EvidenceRetrievalEngine:
             settings.max_queries_per_claim,
         )
         self.output_path = output_path
+        self.on_result = on_result
         self.query_generator = query_generator or SearchQueryGenerator()
         self.report = EvidenceRetrievalReport(
             provider_configuration=SearchProviderConfiguration(
@@ -363,6 +365,8 @@ class EvidenceRetrievalEngine:
                 result.request_latency_seconds
             )
             self._persist()
+            if self.on_result:
+                self.on_result(self.report)
         return self.report
 
     def _stopped_result(

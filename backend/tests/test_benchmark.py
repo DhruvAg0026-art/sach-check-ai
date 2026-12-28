@@ -154,8 +154,40 @@ def test_repair_regression_and_assisted_separation():
     r = SimpleNamespace(mode="A", synthetic=False, original_execution_id="t", exploratory=False,
                         stop_reason="evaluation_complete", validation_issues=[], comparison=comp,
                         verification=SimpleNamespace(results=revised), plan=original, repair_id="test")
+    # Supply the strict provenance now required for both regressions and improvements.
+    from hashlib import sha256
+    digest = sha256(b"original").hexdigest()
+    r.original_target = SimpleNamespace(status="success", completeness="complete",
+        strict_model_identity_eligible=True, experimental_candidate=False, execution_id="t", raw_response="original")
+    r.original_provenance = SimpleNamespace(execution_id="t", language_relation="same_language", response_sha256=digest)
+    r.original_response, r.response_sha256 = "original", digest
+    r.local_checks_passed, r.retest = True, None
+    r.validation = "unresolved"
+    r.original_target.language = "english"
+    r.actual_model_id = r.requested_model_id = "repair"
+    r.draft = SimpleNamespace(answer="revised")
+    r.original_extraction_model = SimpleNamespace(model_identity_status="matching")
+    r.extraction = SimpleNamespace(report_id="report", results=[SimpleNamespace(
+        status="success", source_text="revised", extraction_model=r.original_extraction_model, claims=revised)])
+    r.verification.upstream_claim_report_id = "report"
+    comp.status, comp.language_changed, comp.eligible = "regression_detected", False, False
+    for v in revised:
+        v.source_span_valid, v.claim_language = True, "english"
+        v.provider_error_category = v.skipped_reason = None
+        v.conflicts = v.rejected_model_judgments = []
+        v.verifier_actual_model_id = v.verifier_requested_model_id = "verifier"
     out = repair_metrics([r], {"t"})["direct"]
     assert out.corrected_errors == 1 and out.introduced_errors == 2 and out.lost_correct == 2
+    for field, bad in [("actual_model_id", "different"), ("local_checks_passed", False),
+                       ("validation_issues", ["invalid"]), ("stop_reason", "cancelled"),
+                       ("response_sha256", "wrong")]:
+        saved = getattr(r, field)
+        setattr(r, field, bad)
+        assert not repair_metrics([r], {"t"})["direct"].eligible
+        setattr(r, field, saved)
+    comp.language_changed = True
+    assert not repair_metrics([r], {"t"})["direct"].eligible
+    comp.language_changed = False
     r.mode = "B"
     assert repair_metrics([r], {"t"})["assisted"].eligible == 0
 

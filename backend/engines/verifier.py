@@ -846,7 +846,7 @@ class EvidenceVerificationEngine:
         model_ids = {
             "extraction": extraction,
             "attacker": (
-                getattr(provenance, "attacker_model_id", None)
+                getattr(provenance, "attacker_actual_model_id", None)
                 if provenance is not None
                 else None
             ),

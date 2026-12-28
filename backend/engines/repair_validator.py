@@ -1,4 +1,5 @@
 """Conservative edit envelopes: reject free-form additions even when cited."""
+import hashlib
 import re
 
 from schemas.repair import Citation, Draft
@@ -109,6 +110,52 @@ def align(report, claims):
     return matches
 
 
+def comparable(report):
+    """Shared denominator for completed direct evaluations, independent of direction."""
+    comp = report.comparison
+    if (report.mode != "A" or report.synthetic or report.exploratory or report.retest
+            or report.validation not in ("pending", "checks_passed_pending_review", "unresolved")
+            or report.stop_reason != "evaluation_complete" or report.validation_issues
+            or report.local_checks_passed is not True or comp.language_changed
+            or comp.status == "not_comparable" or not report.plan or not report.draft
+            or not report.actual_model_id or report.actual_model_id != report.requested_model_id
+            or not report.verification or not report.verification.results
+            or not report.extraction or len(report.extraction.results) != 1):
+        return False
+    original = report.original_target
+    source = report.original_provenance
+    revised = report.extraction.results[0]
+    if (original.status != "success" or original.completeness != "complete"
+            or not original.strict_model_identity_eligible or original.experimental_candidate
+            or original.execution_id != report.original_execution_id
+            or original.execution_id != source.execution_id or source.language_relation == "cross_language"
+            or original.raw_response != report.original_response
+            or report.response_sha256 != hashlib.sha256(report.original_response.encode()).hexdigest()
+            or report.response_sha256 != source.response_sha256
+            or report.original_extraction_model.model_identity_status != "matching"
+            or revised.status != "success" or revised.source_text != report.draft.answer
+            or not revised.extraction_model
+            or revised.extraction_model.model_identity_status != "matching"
+            or report.verification.upstream_claim_report_id != report.extraction.report_id):
+        return False
+    before = {d.claim_id for d in report.plan}
+    after = {c.claim_id for c in revised.claims}
+    rows = report.verification.results
+    mapped = list(comp.unchanged.items()) + list(comp.corrected.items())
+    old = [k for k, _ in mapped] + comp.removed
+    new = [v for _, v in mapped] + comp.introduced
+    return (len(before) == len(report.plan) == len(old) and set(old) == before
+            and len(after) == len(revised.claims) == len(rows) == len(new)
+            and set(new) == after == {v.claim_id for v in rows}
+            and all(c.source_span_valid and c.claim_language == original.language for c in revised.claims)
+            and all(d.verdict in ("supported", "contradicted") for d in report.plan)
+            and all(v.benchmark_eligible and not v.exploratory and not v.provider_error_category
+                    and not v.skipped_reason and not v.rejected_model_judgments
+                    and v.factual_verdict in ("supported", "contradicted")
+                    and v.verifier_actual_model_id and v.verifier_actual_model_id == v.verifier_requested_model_id
+                    and not any(c.requires_human_review for c in v.conflicts) for v in rows))
+
+
 def finish(report):
     comp = report.comparison
     rows = report.verification.results if report.verification else []
@@ -132,7 +179,7 @@ def finish(report):
     elif report.draft.answer == report.original_response:
         comp.status = "unchanged"
     # An exploratory recheck can never certify improvement.
-    elif (not report.exploratory and not report.synthetic and not report.validation_issues
+    elif (comparable(report)
           and comp.corrected and rows and not comp.unsupported and report.actual_model_id
           and report.actual_model_id == report.requested_model_id
           and all(r.factual_verdict == "supported" and r.benchmark_eligible

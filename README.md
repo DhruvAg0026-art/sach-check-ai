@@ -395,10 +395,12 @@ and citation handling. It establishes no factual accuracy.
 
 The arena coordinates Modules 1–6. Deterministic rules use claim attributes,
 source scope, conflicts, explicit premise rejection and verification gaps to
-choose subsequent strategies. Only a curated seed and fixed framing guidance
-enter generation. Evidence-derived proposals retain exact passages, identifiers,
-scope and pending review status. They cannot supply an approved expected answer.
-Recorded targets receive independent requests with the question only.
+choose subsequent strategies. Generation uses a curated seed or an exploratory
+question with optional untrusted context and the selected framing guidance.
+Evidence-derived proposals retain exact passages, identifiers, scope and pending
+review status. They cannot supply an approved expected answer. Targets receive
+independent requests with the baseline or adversarial question and, when supplied,
+the same unverified context. They receive no judge labels or search evidence.
 
 The offline suite grew from 235 to **263 passing tests**. In the two-round
 synthetic Earth fixture the baseline was provisionally supported. A false-premise
@@ -1158,7 +1160,7 @@ Live requests require explicit authorization. `--provider gemini` defaults to
 candidate-only generation with matching feedback. `--semantic` enables one
 optional quality request per batch. Only `--full-pipeline` enables live target
 and search calls. This mode uses independently configured target, extraction,
-search and verifier settings and has only been tested with offline transports.
+search and verifier settings. The live partial run is documented below.
 Both `--max-gemini-attempts` and `--max-search-attempts` default to zero.
 Use `--stage-limit generation=1` and repeat for `semantic`, `target`,
 `extraction`, `verification` or `search` as needed. Caps are cumulative across
@@ -1278,6 +1280,28 @@ Python compilation, pip check, TypeScript, lint and production build.
 Chrome exercised six local job submissions including a synthetic custom
 question, report inspection and saved replay. No Gemini or Tavily calls
 were made during offline validation.
+
+### Final stabilization
+
+The arena retains truncated answers and their finish reasons. A known incomplete
+answer stops normal processing without regeneration. Older reports derive
+completeness from finish metadata when available. Unknown completeness remains
+visible and excludes strict scoring. Model comparisons use reported identities.
+Requested names alone cannot establish shared service identities.
+
+Each completed claim search is checkpointed. A partial baseline, a missing
+reserved result or a failed verification cannot authorize another adaptive
+round. Inspect incomplete checkpoints before separately authorizing recovery.
+The CLI preserves prior attempts. Saved API replay only reads existing results.
+
+Capabilities expose `direct_repair_ready` for Mode A and
+`assisted_retest_ready` for Mode B. Mode B requires a completed adversarial
+execution ID and the target, extraction and verification providers. Direct
+comparisons require complete linked responses, matching identities, language,
+local validation and reviewed verification. Valid regressions remain countable.
+Assisted retests remain separate. The client retries temporary job status
+GET failures twice. POST submissions are never automatically repeated.
+Public views with sensitive text withhold offsets to avoid misleading matches.
 
 ### Module 13 live validation — partial, 2026-12-28 UTC
 

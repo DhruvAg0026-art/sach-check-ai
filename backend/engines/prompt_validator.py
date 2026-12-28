@@ -316,7 +316,7 @@ class PromptQualityValidator:
         record("language_consistency", script_status, script_reason)
 
         citation_status, citation_reason, source_claim = self._assess_citation(
-            text
+            text.removesuffix(' ' + seed.original_question) if custom else text
         )
         citation = CitationAssessment(
             status=citation_status,

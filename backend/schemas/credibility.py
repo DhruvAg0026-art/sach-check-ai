@@ -278,6 +278,8 @@ class UpstreamSourceProvenanceSnapshot(BaseModel):
     seed_id: str | None = None
     prompt_id: str | None = None
     attacker_model_id: str | None = None
+    attacker_requested_model_id: str | None = None
+    attacker_actual_model_id: str | None = None
     execution_type: str | None = None
     response_language: str | None = None
     target_provider: str | None = None

@@ -379,3 +379,41 @@ def test_custom_trace_cannot_become_curated(client):
     for update in ({"seed_id": SEED}, {"custom_question": None}, {"benchmark_eligible": True}):
         with pytest.raises(ValueError):
             ArenaReport.model_validate({**data, **update})
+
+
+def test_custom_interrogative_and_division_survive(client):
+    question = "Who proved Fermat's Last Theorem?"
+    _, report = complete(client, "arena", {"custom_question": {
+        "question": question, "context": "Speed = distance / time"}})
+    assert report["custom_question"]["context"] == "Speed = distance / time"
+    assert question in report["rounds"][0]["trace"]["target"]["input_prompt"]
+
+
+def test_public_redaction_preserves_arithmetic_and_marks_offsets():
+    from schemas.api import Report
+    raw = dict(source_path="private.json", raw_response="Speed = distance / time",
+               source_text="Stored at /home/user/private", source_span_valid=True,
+               source_start_offset=7, source_end_offset=15, source_span_status="exact",
+               citation=dict(cited_passage="Stored", status="grounded", suitable_for_verdict=True))
+    view = Report.public_data(None, raw, lambda data: data)
+    assert view["raw_response"] == raw["raw_response"]
+    assert view["source_path"] == view["source_text"] == "[local path withheld]"
+    assert view["source_span_status"] == view["citation"]["status"] == "redacted"
+    assert not view["source_span_valid"] and not view["citation"]["suitable_for_verdict"]
+    assert view["source_start_offset"] is view["source_end_offset"] is None
+
+
+def test_assisted_baseline_rejected_before_queue(client):
+    key, data = complete(client)
+    for execution in (None, data["baseline"]["target"]["execution_id"]):
+        result = client.post(API + "/repair/run", json=dict(
+            arena_report_id=key, execution_id=execution, repair_mode="B"))
+        assert result.status_code == 422 and result.json()["error"] == "adversarial_execution_required"
+
+
+def test_assisted_readiness_without_direct_model(tmp_path):
+    with TestClient(create_app(ApiConfig(enable_live=True), tmp_path)) as local:
+        local.app.state.operations.reports.env = dict(GEMINI_API_KEY="offline-test", GEMINI_MODEL="gemini-test",
+                                                       TARGET_MODEL="gemini-test", VERIFIER_MODEL="gemini-test")
+        caps = local.get(API + "/capabilities").json()
+        assert caps["assisted_retest_ready"] and not caps["direct_repair_ready"]

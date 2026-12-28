@@ -32,6 +32,8 @@ class Capabilities(BaseModel):
     languages: list[Language] = list(Language)
     operations: list[Operation] = ["arena", "verification", "repair", "benchmark"]
     custom_questions: bool = True
+    direct_repair_ready: bool = False
+    assisted_retest_ready: bool = False
     max_rounds: int = 3
     max_request_bytes: int = 16384
     providers_configured: dict[str, bool]
@@ -124,14 +126,45 @@ class Report(ReportInfo):
 
     @field_serializer("data", mode="wrap")
     def public_data(self, value, handler):
-        def scrub(item):
+        text_hidden = False
+
+        def scrub(item, field=None):
+            nonlocal text_hidden
             if isinstance(item, dict):
-                return {scrub(k): scrub(v) for k, v in item.items()}
+                return {scrub(k): scrub(v, k) for k, v in item.items()}
             if isinstance(item, list):
                 return [scrub(v) for v in item]
+            if field == "source_path" and item:
+                return "[local path withheld]"
             if isinstance(item, str) and re.search(
-                r"(?i)(?:\b[a-z]:[\\/]|\\\\|file://|(?:^|\s)/(?!/)|\b(?:generated_\w+|backend)[\\/])", item
+                r"(?i)(?:\b[a-z]:[\\/]|\\\\|file://|(?:^|[\s'\"(])/(?![/\s])|"
+                r"\b(?:generated_\w+|backend)[\\/])", item
             ):
+                text_hidden = True
                 return "[local path withheld]"
             return item
-        return scrub(handler(value))
+        def hide_offsets(item):
+            # Source strings and offsets can be in different nested snapshots.
+            if isinstance(item, list):
+                for child in item:
+                    hide_offsets(child)
+            if isinstance(item, dict):
+                for key in ("source_start_offset", "source_end_offset"):
+                    if key in item:
+                        item[key] = None
+                if "source_span_valid" in item:
+                    item["source_span_valid"] = False
+                if "source_span_status" in item:
+                    item["source_span_status"] = "redacted"
+                if "cited_passage" in item:
+                    item["status"] = "redacted"
+                    item["suitable_for_verdict"] = False
+                if "quote" in item and "start" in item and "end" in item:
+                    item["start"] = item["end"] = None
+                for child in item.values():
+                    hide_offsets(child)
+
+        data = scrub(handler(value))
+        if text_hidden:
+            hide_offsets(data)
+        return data

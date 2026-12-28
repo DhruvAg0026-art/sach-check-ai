@@ -41,7 +41,11 @@ try {
   }
   const caps = await fetch(target + '/api/v1/capabilities').then((r) => r.json())
   assert.equal(caps.limits.enable_live, false)
-  vite = await createServer({ server: { port: 0, strictPort: true, proxy: { '/api': { target } } } })
+  const viteSocket = net.createServer()
+  await new Promise((resolve, reject) => viteSocket.once('error', reject).listen(0, '127.0.0.1', resolve))
+  const vitePort = viteSocket.address().port
+  await new Promise((resolve) => viteSocket.close(resolve))
+  vite = await createServer({ server: { host: '127.0.0.1', port: vitePort, strictPort: true, proxy: { '/api': { target } } } })
   await vite.listen()
   const base = vite.resolvedUrls.local[0]
   browser = await chromium.launch({ channel: 'chrome', headless: true })
