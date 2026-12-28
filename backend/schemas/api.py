@@ -1,0 +1,130 @@
+import re
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+
+from core.api_config import ApiConfig
+from schemas.adaptive import ArenaReport
+from schemas.benchmark import BenchmarkReport
+from schemas.prompt import Language
+from schemas.repair import RepairReport
+from schemas.verification import VerificationReport
+
+Operation = Literal["arena", "verification", "repair", "benchmark"]
+Mode = Literal["mock", "saved", "live"]
+ReportId = Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
+SeedId = Annotated[str, Field(pattern="^[a-z0-9_-]{1,100}$")]
+JobId = Annotated[str, Field(pattern="^[a-f0-9]{32}$")]
+
+
+class Error(BaseModel):
+    error: str
+
+
+class Health(BaseModel):
+    status: Literal["ok"] = "ok"
+
+
+class Capabilities(BaseModel):
+    modes: list[Mode] = ["mock", "saved", "live"]
+    languages: list[Language] = list(Language)
+    operations: list[Operation] = ["arena", "verification", "repair", "benchmark"]
+    custom_questions: bool = False
+    max_rounds: int = 3
+    max_request_bytes: int = 16384
+    providers_configured: dict[str, bool]
+    live_ready: dict[Operation, bool]
+    limits: ApiConfig
+
+
+class RequestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Replay(RequestModel):
+    """Return an existing report unchanged."""
+    mode: Literal["saved"]
+    report_id: ReportId
+
+
+class Run(RequestModel):
+    mode: Literal["mock", "live"] = "mock"
+    max_gemini_attempts: int = Field(0, ge=0, strict=True)
+    max_search_attempts: int = Field(0, ge=0, strict=True)
+    max_seconds: int = Field(120, gt=0, strict=True)
+
+    @model_validator(mode="after")
+    def budgets(self):
+        if self.mode == "mock" and (self.max_search_attempts or self.max_gemini_attempts):
+            raise ValueError("Offline only")
+        if self.mode == "live" and not self.max_gemini_attempts:
+            raise ValueError("Explicit live budget required")
+        return self
+
+
+class ArenaRun(Run):
+    seed_id: SeedId
+    language: Language | None = None
+    max_rounds: int = Field(1, ge=1, le=3, strict=True)
+    max_claims_per_response: int = Field(1, ge=1, le=5, strict=True)
+
+
+class TraceRun(Run):
+    """Select a completed execution in an arena report. Defaults to its baseline."""
+    arena_report_id: ReportId
+    execution_id: str | None = Field(None, pattern="^[a-zA-Z0-9_-]{1,100}$")
+
+
+class RepairRun(TraceRun):
+    repair_mode: Literal["A", "B"] = "A"
+
+
+class BenchmarkRun(RequestModel):
+    mode: Literal["mock", "saved"] = "mock"
+    arena_ids: list[ReportId] = Field(default_factory=list, max_length=12)
+    repair_ids: list[ReportId] = Field(default_factory=list, max_length=12)
+    max_cases: int | None = Field(None, ge=1, le=100, strict=True)
+
+
+class Job(BaseModel):
+    job_id: JobId = Field(default_factory=lambda: uuid4().hex)
+    operation: Operation
+    mode: Mode
+    status: Literal["queued", "running", "completed", "partial", "failed", "cancelling", "cancelled"] = "queued"
+    stage: str | None = None
+    completed_stages: list[str] = []
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    elapsed_seconds: float = 0
+    error: str | None = None
+    gemini_attempts: int = 0
+    tavily_attempts: int = 0
+    report_ids: list[ReportId] = []
+    cancellation_requested: bool = False
+    request_may_be_in_flight: bool = False
+
+
+class ReportInfo(BaseModel):
+    report_id: ReportId
+    operation: Operation
+
+
+class Report(ReportInfo):
+    data: ArenaReport | VerificationReport | RepairReport | BenchmarkReport
+
+    @field_serializer("data", mode="wrap")
+    def public_data(self, value, handler):
+        def scrub(item):
+            if isinstance(item, dict):
+                return {scrub(k): scrub(v) for k, v in item.items()}
+            if isinstance(item, list):
+                return [scrub(v) for v in item]
+            if isinstance(item, str) and re.search(
+                r"(?i)(?:\b[a-z]:[\\/]|\\\\|file://|(?:^|\s)/(?!/)|\b(?:generated_\w+|backend)[\\/])", item
+            ):
+                return "[local path withheld]"
+            return item
+        return scrub(handler(value))

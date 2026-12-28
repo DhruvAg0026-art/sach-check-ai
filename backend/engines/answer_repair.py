@@ -12,7 +12,8 @@ from schemas.repair import RepairReport
 
 
 def run_repair(data, settings, limits, output, *, mode="A", include_exploratory=False,
-               ledger=None, usage=None, provider=None, target_provider=None, live_synthetic_fixture=False):
+               ledger=None, usage=None, provider=None, target_provider=None, live_synthetic_fixture=False,
+               writer=save):
     """An active arena passes its Ledger. A saved arena passes its cumulative Usage."""
     if output.exists() or output.suffix.lower() != ".json":
         raise ValueError("Supply a new JSON report path")
@@ -58,7 +59,7 @@ def run_repair(data, settings, limits, output, *, mode="A", include_exploratory=
     def persist():
         ledger.tick()
         report.attempts = {k: n - report.attempts_before.get(k, 0) for k, n in usage.attempts.items()}
-        save(report, output)
+        writer(report, output)
         previous()
 
     ledger.checkpoint = persist
@@ -80,6 +81,7 @@ def run_repair(data, settings, limits, output, *, mode="A", include_exploratory=
             raise StopArena("synthetic_input_offline_only")
         ledger.check()
         expected = authorized_draft(t.raw_response, decisions, t.language)
+        ledger.stage("repair" if mode == "A" else "assisted_target")
         if mode == "B":
             report.draft = assisted(report, expected, ledger, target_provider)
             report.raw_generated_response = report.draft.answer

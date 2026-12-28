@@ -53,15 +53,18 @@ def resume(path, limits):
 
 
 class Arena:
-    def __init__(self, seed, report: ArenaReport, output: Path, cancelled=lambda: False):
+    def __init__(self, seed, report: ArenaReport, output: Path, cancelled=lambda: False,
+                 *, writer=save, stop_on_provider_error=False):
         if seed.question_id != report.seed_id or report.synthetic != (report.provider == "mock"):
             raise ValueError("Seed or provider mismatch")
         self.seed, self.report, self.output = seed, report, output
         self.ledger = Ledger(report.limits, report.usage, self.persist, cancelled)
+        self.writer = writer
+        self.stop_on_provider_error = stop_on_provider_error
 
     def persist(self):
         self.ledger.tick()
-        save(self.report, self.output)
+        self.writer(self.report, self.output)
 
     def remember(self, trace):
         if trace.verification:
@@ -72,6 +75,7 @@ class Arena:
 
     def step(self, pipeline, item, seen):
         report = self.report
+        self.ledger.stage("generation")
         item.generation, item.reported_models = generate(
             self.seed, item.strategy, report.language, self.ledger, report.synthetic, report.semantic
         )
@@ -89,6 +93,7 @@ class Arena:
         if not report.synthetic and not prompts and item.generation.errors:
             raise StopArena("execution_failed")
         self.ledger.check()
+        self.ledger.stage("candidate_selection")
         prompt, exploratory = choose(item.generation, self.seed, item.strategy, report.language,
                                       seen, report.include_exploratory)
         if report.require_quality_pass and prompt.quality_validation.status != "passed":
@@ -101,6 +106,7 @@ class Arena:
             item.uncertainty = "Candidate only. No target comparison."
             raise StopArena("candidate_only")
         pipeline.execute(item.trace, prompt, item.exploratory)
+        self.ledger.stage("feedback")
         self.remember(item.trace)
         item.outcome, item.uncertainty = conclude(item, report.baseline, report.synthetic)
         if report.baseline.omitted_claims or item.trace.omitted_claims:
@@ -124,6 +130,7 @@ class Arena:
             pipeline = None
             if not report.candidate_only:
                 pipeline = Pipeline(self.seed, self.ledger, report.synthetic)
+                pipeline.stop_on_provider_error = self.stop_on_provider_error
                 if not report.baseline.verification:
                     pipeline.execute(report.baseline)
                     self.remember(report.baseline)

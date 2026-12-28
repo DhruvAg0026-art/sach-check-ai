@@ -209,6 +209,7 @@ class EvidenceVerificationEngine:
         max_evidence_per_claim: int | None = None,
         output_path: Path | None = None,
         stop_on_provider_error: bool = False,
+        on_result=None,
     ) -> None:
         if attempt_budget.max_attempts < 1:
             raise ValueError("The verification attempt budget must be positive.")
@@ -222,6 +223,7 @@ class EvidenceVerificationEngine:
         self.include_exploratory = include_exploratory
         self.max_evidence_per_claim = max_evidence_per_claim
         self.stop_on_provider_error = stop_on_provider_error
+        self.on_result = on_result
         self.output_path = output_path
 
     def run(
@@ -316,6 +318,8 @@ class EvidenceVerificationEngine:
             )
             if self.output_path is not None:
                 write_verification_report_atomic(report, self.output_path)
+            if self.on_result:
+                self.on_result(report)
             if result.provider_error_category and (
                 self.stop_on_provider_error or result.provider_error_category == "permanent_api_error"
             ):
