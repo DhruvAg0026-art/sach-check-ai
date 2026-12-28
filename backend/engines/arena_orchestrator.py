@@ -7,7 +7,7 @@ from pathlib import Path
 from core.adaptive_config import Ledger, StopArena
 from engines.adaptive_attacker import candidates, choose, generate, prompt_key, unsupported_attribution
 from engines.arena_feedback import add_evidence
-from engines.arena_pipeline import Pipeline, fail
+from engines.arena_pipeline import Pipeline, check_verification, fail
 from engines.strategy_selector import conclude, feedback, select
 from schemas.adaptive import ArenaReport, Round
 
@@ -132,9 +132,17 @@ class Arena:
             if not report.candidate_only:
                 pipeline = Pipeline(self.seed, self.ledger, report.synthetic)
                 pipeline.stop_on_provider_error = self.stop_on_provider_error
-                if not report.baseline.verification:
-                    pipeline.execute(report.baseline)
-                    self.remember(report.baseline)
+                baseline = report.baseline
+                if not baseline.verification:
+                    # Never replay a reserved stage whose outcome was lost on interruption.
+                    for stage, artifact in (("target", baseline.target), ("extraction", baseline.extraction),
+                                            ("search", baseline.retrieval), ("verification", baseline.verification)):
+                        if artifact is None and report.usage.attempts.get(stage):
+                            raise StopArena("incomplete_checkpoint")
+                    pipeline.execute(baseline)
+                    self.remember(baseline)
+                else:
+                    check_verification(baseline, report.limits.max_claims_per_response)
             seen = {prompt_key(self.seed.original_question), *report.prior_prompt_keys}
             for old in report.rounds:
                 if old.generation:

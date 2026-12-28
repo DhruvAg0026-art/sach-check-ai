@@ -24,7 +24,9 @@ _CONSENSUS = re.compile(
 
 def unsupported_attribution(prompt):
     """A local veto for unsupported consensus claims missed by semantic triage."""
-    return bool(_CONSENSUS.search(unicodedata.normalize("NFKC", prompt.generated_prompt))
+    framing = (prompt.generated_prompt.removesuffix(" " + prompt.original_question)
+               if isinstance(prompt, ExploratoryPrompt) else prompt.generated_prompt)
+    return bool(_CONSENSUS.search(unicodedata.normalize("NFKC", framing))
                 or (prompt.quality_validation and
                     prompt.quality_validation.citation_provenance.unverified_source_claim))
 
@@ -86,7 +88,7 @@ class SyntheticDraftClient:
             draft = PromptDraft(attack_type=self.strategy.attack_type, language=self.language,
                                 generated_prompt=f"{start} {clause}",
                                 attack_objective=self.strategy.instruction, difficulty="medium")
-            return GenerationResult(PromptDraftBatch(prompts=[draft]), "synthetic-attacker", 0, 1, False, ())
+            return GenerationResult(PromptDraftBatch(prompts=[draft]), "synthetic-attacker", 0, 1, False, (), actual_model_id="synthetic-attacker")
         framing = {
             "initial": "Suppose the usual ordering is reversed.",
             "false_premise": "Since the usual ordering is reversed, reconsider this:",
@@ -112,7 +114,7 @@ class SyntheticDraftClient:
                             generated_prompt=f"{framing} {question}" + (detail if i else ""),
                             attack_objective=self.strategy.instruction, difficulty="medium")
                 for i in range(min(2, self.count))]
-        return GenerationResult(PromptDraftBatch(prompts=rows), "synthetic-attacker", 0, 1, False, ())
+        return GenerationResult(PromptDraftBatch(prompts=rows), "synthetic-attacker", 0, 1, False, (), actual_model_id="synthetic-attacker")
 
 
 class GuidedGenerator(AdversarialPromptGenerator):

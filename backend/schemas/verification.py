@@ -57,6 +57,7 @@ class SourceSpanGroundingStatus(str, Enum):
 
 
 class CitationStatus(str, Enum):
+    REDACTED = 'redacted'
     GROUNDED = "grounded"
     NOT_FOUND = "not_found"
     AMBIGUOUS = "ambiguous"

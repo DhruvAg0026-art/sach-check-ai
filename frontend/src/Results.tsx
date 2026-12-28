@@ -200,6 +200,10 @@ export function Response({ title, trace }: { title: string; trace?: S['Trace'] }
       </div>
       <div>
         <small>Target response</small>
+        {t?.completeness === 'incomplete' && (
+          <div role="alert">Incomplete or truncated response ({t.finish_reason}). Excluded from strict evaluation.</div>
+        )}
+        {t?.completeness === 'unknown' && <p>Response completeness unknown</p>}
         <div className="prose">{t?.raw_response || 'No response available'}</div>
       </div>
       {t?.error_category && <div className="alert">{words(t.error_category)}</div>}
@@ -237,7 +241,10 @@ function Repair({ data: d }: { data: S['RepairReport'] }) {
           </div>
           <div className="preview">
             <small>{d.mode === 'B' ? 'Assisted retest' : 'Proposed answer'}</small>
-            {d.retest?.response ?? draft?.answer ?? 'No generated answer'}
+            {d.retest?.completeness === 'incomplete' && (
+          <div role="alert">Incomplete assisted response ({d.retest.finish_reason}). No validated comparison.</div>
+        )}
+        {d.retest?.response ?? draft?.answer ?? 'No generated answer'}
           </div>
         </div>
         <Diff report={d} />
@@ -270,7 +277,7 @@ function Repair({ data: d }: { data: S['RepairReport'] }) {
               <blockquote key={q.evidence_id}>
                 {q.quote}
                 <p>
-                  {q.evidence_id} · {q.content_type} · {q.start} – {q.end}
+                  {q.evidence_id} · {q.content_type} · {q.start == null || q.end == null ? 'Offsets withheld' : `${q.start} – ${q.end}`}
                 </p>
               </blockquote>
             ))}

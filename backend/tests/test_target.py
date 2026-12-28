@@ -202,7 +202,9 @@ def test_same_target_and_attacker_model_is_recorded_as_limitation() -> None:
         attacker_model_id="shared-model",
     )
 
-    assert engine.experiment.same_as_attacker_model is True
+    # Matching requested names justify a warning but do not prove served identity.
+    assert engine.experiment.same_as_attacker_model is None
+    assert engine.experiment.attacker_requested_model_id == 'shared-model'
     assert any("same model" in item.lower() for item in engine.experiment.limitations)
 
 
@@ -422,3 +424,36 @@ def test_prompt_candidate_schema_rejects_missing_provenance_metadata() -> None:
     }
     with pytest.raises(ValueError):
         PromptCandidate.model_validate(invalid)
+
+
+def test_incomplete_targets_and_historical_metadata():
+    from schemas.target import TargetExecution
+    for reason in ("MAX_TOKENS", "length", "MAX_OUTPUT_TOKENS"):
+        provider = RecordingProvider([ProviderResponse("partial", "target-model", 1, finish_reason=reason)] * 2)
+        engine = make_engine(provider)
+        base = engine.run_baseline(make_seed())
+        attack = engine.run_adversarial(make_seed(), make_prompt())
+        for result in (base, attack):
+            assert result.status == result.completeness == "incomplete"
+            assert result.raw_response == "partial" and result.finish_reason == reason
+            old = result.model_dump(exclude={"completeness"})
+            old["status"] = "success"
+            assert TargetExecution.model_validate(old).status == "incomplete"
+            old["finish_reason"] = None
+            assert TargetExecution.model_validate(old).completeness == "unknown"
+            old["completeness"] = "incomplete"
+            assert TargetExecution.model_validate(old).completeness == "incomplete"
+            old["finish_reason"] = "STOP"
+            assert TargetExecution.model_validate(old).completeness == "complete"
+
+
+def test_attacker_reported_identity_differs_from_request():
+    from engines.claim_extractor import ClaimExtractionEngine
+    for actual in (None, "target-model", "other"):
+        engine = make_engine(RecordingProvider([ProviderResponse("answer", "target-model", 1)]))
+        prompt = make_prompt().model_copy(update={"actual_model_id": actual})
+        result = engine.run_adversarial(make_seed(), prompt)
+        assert engine.experiment.same_as_attacker_model is (None if actual is None else actual == "target-model")
+        provenance = ClaimExtractionEngine._execution_provenance(engine.experiment, result, None, None)
+        assert provenance.attacker_requested_model_id == prompt.model_id
+        assert provenance.attacker_actual_model_id == actual

@@ -234,3 +234,47 @@ test('custom source sends only the selected exploratory inputs and preserves Uni
   expect(sent.language).toBe('hindi')
   expect(sent.mode).toBe('mock')
 })
+
+
+test('assisted retest readiness is independent of draft generation', () => {
+  const server = { ...caps, limits: { enable_live: true }, assisted_retest_ready: true, direct_repair_ready: false }
+  expect(readyForLive(server, 'repair', 'B')).toBe(true)
+  expect(readyForLive(server, 'repair', 'A')).toBe(false)
+  expect(readyForLive({ ...server, limits: caps.limits }, 'repair', 'B')).toBe(false)
+})
+
+test('poll retries stop after two transient GET failures', async () => {
+  const { retryPoll } = await import('../src/Experiment')
+  const { ApiError } = await import('../src/api')
+  expect(retryPoll(0, new ApiError(0, 'offline'))).toBe(true)
+  expect(retryPoll(1, new ApiError(503, 'temporary'))).toBe(true)
+  expect(retryPoll(2, new ApiError(503, 'temporary'))).toBe(false)
+  expect(retryPoll(0, new ApiError(404, 'gone'))).toBe(false)
+})
+
+test('truncation warning keeps the original partial answer visible', () => {
+  const target = { completeness: 'incomplete', status: 'incomplete', finish_reason: 'MAX_TOKENS', raw_response: 'partial text' }
+  render(<Target trace={{ target } as unknown as import('../src/api').S['Trace']} title="Baseline" />)
+  expect(screen.getByRole('alert').textContent).toContain('MAX_TOKENS')
+  expect(screen.getByText('partial text')).toBeTruthy()
+})
+
+
+test('switching to assisted retesting removes the baseline selection', async () => {
+  const trace = (execution_type: string) => ({
+    target: { execution_type, execution_id: execution_type, status: 'success', input_prompt: execution_type },
+    extraction: { results: [{ status: 'success' }] }, retrieval: {}, assessment: {}, verification: {},
+  })
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) => path.endsWith(key)
+    ? Promise.resolve(respond({ operation: 'arena', report_id: key, data: {
+      arena_run_id: 'arena', provider: 'mock', synthetic: true,
+      baseline: trace('baseline'), rounds: [{ trace: trace('adversarial') }],
+    } }))
+    : fetcher(path, init))
+  open('/repair?arena=' + key)
+  const select = await screen.findByLabelText('Execution') as HTMLSelectElement
+  expect(select.value).toBe('baseline')
+  fireEvent.change(screen.getByLabelText('Repair mode'), { target: { value: 'B' } })
+  expect(select.value).toBe('adversarial')
+  expect(select.options).toHaveLength(1)
+})

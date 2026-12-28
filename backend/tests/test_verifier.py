@@ -80,6 +80,8 @@ def make_claim_input(
         seed_id="seed-test",
         prompt_id="prompt-test",
         attacker_model_id="attacker-model",
+        attacker_requested_model_id="requested-attacker",
+        attacker_actual_model_id="attacker-model",
         target_provider="gemini",
         target_requested_model_id="target-requested",
         target_actual_model_id="target-actual",

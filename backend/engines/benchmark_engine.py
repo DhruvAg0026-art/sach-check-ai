@@ -48,6 +48,8 @@ def assess(trace, case, role, row):
         row.failed = True
         exclude("target_failed")
         return None, None
+    if t.completeness != 'complete':
+        exclude('response_completeness')
     row.responses += 1
     if not t.strict_model_identity_eligible or not t.actual_model_id:
         exclude("model_identity")

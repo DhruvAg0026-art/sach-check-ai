@@ -27,7 +27,7 @@ from providers.verification_registry import create_verification_provider
 from schemas.claim import ClaimDraft, ClaimDraftBatch
 from schemas.credibility import EvidenceRetrievalReportInput, RetrievalResultInput
 from schemas.repair import Draft, Retest, uid
-from schemas.target import TargetModelConfiguration
+from schemas.target import TargetModelConfiguration, completion
 from schemas.verification import SemanticEvidenceJudgmentBatch
 
 
@@ -72,12 +72,16 @@ def assisted(report, expected, ledger, target_provider=None):
     finally:
         result.latency_seconds = time.monotonic() - started
     result.response = response.text
+    result.finish_reason = response.finish_reason
+    result.completeness = completion(response.finish_reason)
     result.actual_model_id = response.actual_model_id
     result.diagnostics = list(response.diagnostics)
     result.identity_match = bool(original.actual_model_id and original.actual_model_id == response.actual_model_id
                                  and original.provider == settings.provider)
     if response.blocked or not response.text:
         raise StopArena("target_unavailable")
+    if result.completeness == 'incomplete':
+        raise StopArena('incomplete_response')
     return Draft(answer=response.text, citations=[])
 
 
@@ -219,9 +223,10 @@ def evaluate_extraction(sources, report, ledger):
         report.verification = verifier.run(claims, report.retrieval, report.assessment,
                                            claim_report_id=report.extraction.report_id)
         ledger.checkpoint()
-    finish(report)
     if report.verification:
         for row in report.verification.results:
             if row.provider_error_category:
                 report.validation = "unresolved"
                 raise StopArena(row.provider_error_category)
+    report.stop_reason = "evaluation_complete"
+    finish(report)

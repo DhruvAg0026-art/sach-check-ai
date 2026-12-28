@@ -111,7 +111,7 @@ class GeminiTargetProvider(TargetProvider):
         ):
             raise ValueError("Total timeout must be positive and finite.")
         if (
-            request.timeout_seconds != self._settings.request_timeout_seconds
+            request.timeout_seconds < self._settings.request_timeout_seconds
             or request.total_timeout_seconds
             != self._settings.total_timeout_seconds
         ):

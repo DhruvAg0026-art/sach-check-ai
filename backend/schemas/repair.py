@@ -2,14 +2,14 @@
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from core.adaptive_config import Limits, Usage
 from core.repair_config import RepairSettings
 from schemas.claim import ClaimExtractionModelMetadata, ClaimExtractionReport, ClaimSourceProvenance
 from schemas.credibility import EvidenceRetrievalReportInput, SourceAssessmentReport
 from schemas.prompt import RequestDiagnostic
-from schemas.target import TargetExecution, TargetRequestDiagnostic, TargetModelConfiguration
+from schemas.target import Completeness, completion, TargetExecution, TargetRequestDiagnostic, TargetModelConfiguration
 from schemas.verification import VerificationReport
 
 Action = Literal["no_change", "correct", "qualify", "clarify", "abstain", "human_review_required"]
@@ -41,6 +41,12 @@ class Passage(Record):
     quote: str
     start: int
     end: int
+
+    @field_serializer("start", "end")
+    def public_offset(self, offset: int) -> int | None:
+        # The public report projection can withhold these. Stored passages require integers.
+        return offset
+
     content_type: str
     content_sha256: str
     relationship: str
@@ -102,6 +108,15 @@ class Retest(Record):
     actual_model_id: str | None = None
     configuration: TargetModelConfiguration
     response: str | None = None
+    finish_reason: str | None = None
+    completeness: Completeness = 'unknown'
+    @model_validator(mode="after")
+    def derive_completeness(self):
+        derived = completion(self.finish_reason)
+        if derived != 'unknown':
+            self.completeness = derived
+        return self
+
     identity_match: bool = False
     settings_match: bool = False
     changed_context: Literal[True] = True

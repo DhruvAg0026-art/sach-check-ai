@@ -33,7 +33,7 @@ function Source({ a, j, group }: { a: Assessment; j?: Judgment; group?: Group })
       <p>{j?.explanation ?? 'No recorded evidence relationship.'}</p>
       {c?.cited_passage && <blockquote>{c.cited_passage}</blockquote>}
       <p>
-        Citation · {words(c?.status)} · Offsets {c?.source_start_offset ?? 'N/A'} –{' '}
+        Citation · {c?.status === 'redacted' ? 'Offsets withheld after redaction' : words(c?.status)} · Offsets {c?.source_start_offset ?? 'N/A'} –{' '}
         {c?.source_end_offset ?? 'N/A'}
       </p>
       <p>

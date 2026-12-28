@@ -1,4 +1,5 @@
 """Paired response metrics. The positive class is a factual error."""
+from engines.repair_validator import comparable
 from schemas.benchmark import Metrics, Rate, RepairCounts
 
 
@@ -60,7 +61,7 @@ def repair_metrics(reports, eligible_ids):
             continue
         # Module 8 only sets comparison.eligible on a positive transition.
         # Recheck reviewed outcomes independently so regressions are countable.
-        if not r.verification or not r.verification.results or not r.plan:
+        if r.validation == "pending" or not comparable(r):
             reasons.append("ineligible_comparison")
         if reasons:
             out.excluded[r.repair_id] = reasons

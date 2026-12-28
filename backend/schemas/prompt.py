@@ -386,6 +386,7 @@ class AdversarialPrompt(BaseModel):
     evidence_refs: list[EvidenceReference] = Field(min_length=1)
     semantic_validity: SemanticValidity = SemanticValidity.PENDING_REVIEW
     model_id: str = Field(min_length=1)
+    actual_model_id: str | None = None
     request_duration_seconds: float = Field(ge=0)
     attempt_count: int = Field(ge=1)
     fallback_used: bool

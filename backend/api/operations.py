@@ -29,7 +29,8 @@ def failure(report):
         return None
     if reason and "budget" in reason:
         return "budget_exhausted"
-    if reason in ("cancelled", "time_limit", "no_eligible_candidate", "repair_validation_failed"):
+    if reason in ("cancelled", "time_limit", "no_eligible_candidate", "repair_validation_failed",
+                  "incomplete_response", "incomplete_checkpoint", "incomplete_verification", "no_claims"):
         return reason
     if reason is None:
         reason = next((r.provider_error_category for r in report.results if r.provider_error_category), None)
@@ -83,6 +84,8 @@ class Operations:
         return Capabilities(limits=self.config, providers_configured=dict(
             gemini=bool(env.get("GEMINI_API_KEY")), tavily=search, target=target, verifier=verifier,
             repair=repair and bool(env.get("REPAIR_GEMINI_API_KEY") or env.get("GEMINI_API_KEY"))),
+            direct_repair_ready=enabled and gemini and verifier and repair,
+            assisted_retest_ready=enabled and gemini and verifier and target,
             live_ready=dict(arena=enabled and gemini and target and verifier and search
                             and self.config.max_search_attempts > 0,
                             verification=enabled and verifier, repair=enabled and gemini and verifier and repair,
@@ -102,9 +105,17 @@ class Operations:
             if kind == "arena" and not req.max_search_attempts:
                 raise Problem(422, "search_budget_required")
             caps = self.capabilities()
-            if not caps.live_ready[kind] or (isinstance(req, RepairRun) and req.repair_mode == "B"
-                                             and not caps.providers_configured["target"]):
+            ready = (caps.assisted_retest_ready if isinstance(req, RepairRun) and req.repair_mode == "B"
+                     else caps.live_ready[kind])
+            if not ready:
                 raise Problem(409, "provider_not_configured")
+        if isinstance(req, RepairRun) and req.repair_mode == "B":
+            source = self.reports.get(req.arena_report_id, "arena")[1]
+            if not any(r.trace.target and r.trace.target.execution_id == req.execution_id
+                       and r.trace.target.execution_type == "adversarial"
+                       and r.trace.target.status == "success" and r.trace.verification
+                       for r in source.rounds):
+                raise Problem(422, "adversarial_execution_required")
         if isinstance(req, Replay):
             self.reports.get(req.report_id, kind)
         return self.jobs.submit(kind, req.mode, seconds, lambda task: self.execute(kind, req, task))

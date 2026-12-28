@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check, Clock3, LockKeyhole, Play, Square } from 'lucide-react'
-import { api, terminal, explain, useCaps, useJobs, useReport, useReports, useSeeds } from './api'
+import { api, ApiError, terminal, explain, useCaps, useJobs, useReport, useReports, useSeeds } from './api'
 import type { Cap, Mode, Operation, Job, Info, S } from './api'
 import { JobRows, Title, State, names, ordered, Tag, words, short } from './common'
 import { Viewer } from './Results'
@@ -57,7 +57,11 @@ export function Experiment({ kind }: { kind: Operation }) {
     </>
   )
 }
-export function readyForLive(caps: Cap, kind: Operation) {
+export function readyForLive(caps: Cap, kind: Operation, repair: 'A' | 'B' = 'A') {
+  if (kind === 'repair') {
+    const ready = repair === 'B' ? caps.assisted_retest_ready : caps.direct_repair_ready ?? caps.live_ready.repair
+    return !!(caps.limits.enable_live && ready)
+  }
   return !!(kind !== 'benchmark' && caps.limits.enable_live && caps.live_ready[kind])
 }
 const domains: S['QuestionCategory'][] = [
@@ -139,6 +143,7 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
           (t): t is S['Trace'] =>
             !!t &&
             t.target?.status === 'success' &&
+            (kind !== 'repair' || repair !== 'B' || t.target.execution_type === 'adversarial') &&
             t.extraction?.results?.[0]?.status === 'success' &&
             !!t.retrieval &&
             !!t.assessment &&
@@ -146,7 +151,7 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
         )
       : []
   const trace = traces.find((t) => t.target?.execution_id === execution) ?? traces[0]
-  const live = readyForLive(caps, kind) && !(repair === 'B' && !caps.providers_configured.target)
+  const live = readyForLive(caps, kind, repair)
   const blocked =
     (mode === 'live' && !live) ||
     (saved
@@ -348,7 +353,11 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
             {kind === 'repair' && (
               <label>
                 Repair mode
-                <select value={repair} onChange={(e) => setRepair(e.target.value as 'A' | 'B')}>
+                <select value={repair} onChange={(e) => {
+                  setRepair(e.target.value as 'A' | 'B')
+                  setExecution('')
+                  submit.reset()
+                }}>
                   <option value="A">A · Repair and evaluate</option>
                   <option value="B">B · Evidence-assisted target retest</option>
                 </select>
@@ -588,6 +597,9 @@ function Picker({
     </label>
   )
 }
+export const retryPoll = (failures: number, error: Error) =>
+  failures < 2 && error instanceof ApiError && (error.code === 0 || error.code >= 500)
+
 export const interval = (job?: Job) => (job && terminal(job.status) ? false : 650)
 export function JobPage() {
   const { id = '' } = useParams()
@@ -603,6 +615,8 @@ export function JobPage() {
       return job
     },
     staleTime: 0,
+    retry: retryPoll,
+    retryDelay: (attempt) => 800 * (attempt + 1),
     refetchInterval: (q) => (q.state.error ? false : interval(q.state.data)),
   })
   const cancel = useMutation({
@@ -625,6 +639,7 @@ export function JobPage() {
         </Link>
       </Title>
       <State q={query} />
+      {query.error && !job?.finished_at && <p role="alert">Status unavailable. The job may still be running. Retry to check progress.</p>}
       {job && (
         <>
           <section className="stack">

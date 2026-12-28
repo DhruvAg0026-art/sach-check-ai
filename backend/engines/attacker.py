@@ -323,6 +323,7 @@ class AdversarialPromptGenerator:
             evidence_refs=seed.evidence_refs,
             semantic_validity=SemanticValidity.PENDING_REVIEW,
             model_id=generation.model_id,
+            actual_model_id=generation.actual_model_id,
             request_duration_seconds=generation.request_duration_seconds,
             attempt_count=generation.attempt_count,
             fallback_used=generation.fallback_used,

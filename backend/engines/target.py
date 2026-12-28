@@ -29,6 +29,7 @@ from schemas.prompt import (
 from schemas.target import (
     CandidateDisposition,
     ExecutionStatus,
+    completion,
     ExecutionType,
     ExperimentResult,
     LanguageRelation,
@@ -158,14 +159,15 @@ class TargetExecutionEngine:
             normalized_attacker and normalized_target == normalized_attacker
         )
         limitations = (
-            ["Attacker and target use the same model; this limits model independence."]
+            ["Attacker and target request the same model; actual identities require provider metadata."]
             if same_model
             else []
         )
         self.experiment = ExperimentResult(
             target_configuration=self._model_configuration,
             attacker_model_id=attacker_model_id,
-            same_as_attacker_model=same_model,
+            attacker_requested_model_id=attacker_model_id,
+            same_as_attacker_model=None,
             limitations=limitations,
             api_attempt_budget=self.attempt_budget.max_attempts,
             api_attempts_remaining=self.attempt_budget.remaining,
@@ -555,6 +557,19 @@ class TargetExecutionEngine:
                 prompt_provenance=prompt_provenance,
                 experimental_candidate=experimental,
             )
+        if prompt_provenance:
+            attacker = prompt_provenance.generator_actual_model_id
+            target = execution.actual_model_id
+            self.experiment.attacker_requested_model_id = prompt_provenance.generator_model_id
+            self.experiment.attacker_actual_model_id = attacker
+            self.experiment.same_as_attacker_model = (
+                self._normalize_model_id(attacker) == self._normalize_model_id(target)
+                if attacker and target else None
+            )
+            if self.experiment.same_as_attacker_model:
+                message = "Provider-reported attacker and target identities match."
+                if message not in self.experiment.limitations:
+                    self.experiment.limitations.append(message)
         self._target_attempts_used += execution.api_attempt_count
         self.experiment.executions.append(execution)
         self.experiment.total_target_latency_seconds += latency
@@ -621,6 +636,8 @@ class TargetExecutionEngine:
             return ExecutionStatus.BLOCKED
         if response.text is None or not response.text.strip():
             return ExecutionStatus.EMPTY_RESPONSE
+        if completion(response.finish_reason) == 'incomplete':
+            return ExecutionStatus.INCOMPLETE
         return ExecutionStatus.SUCCESS
 
     def _make_comparison(

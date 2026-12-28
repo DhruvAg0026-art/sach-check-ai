@@ -58,6 +58,46 @@ class StopOnSearchError(SearchProvider):
             raise
 
 
+def require_rows(rows, selected):
+    ids = [r.claim_id for r in rows]
+    if len(ids) != len(selected) or set(ids) != selected:
+        raise StopArena("incomplete_checkpoint")
+
+
+def priority(claim):
+    return (not claim.source_span_valid, claim.fact_checkability != "checkable",
+            claim.assertion_type != "asserted", claim.source_start_offset or 0, claim.claim_id)
+
+
+def check_verification(trace, cap):
+    """A checkpoint may have been written after any individual claim."""
+    if not trace.target or trace.target.status != "success":
+        raise StopArena("incomplete_response")
+    if not trace.extraction or len(trace.extraction.results) != 1:
+        raise StopArena("incomplete_checkpoint")
+    result = trace.extraction.results[0]
+    ids = {c.claim_id for c in result.claims}
+    omitted = sorted(result.claims, key=priority)[cap:] if cap is not None else []
+    if (result.status != "success" or len(ids) != len(result.claims)
+            or trace.omitted_claims != {c.claim_id: "per_response_cap" for c in omitted}):
+        raise StopArena("incomplete_checkpoint")
+    selected = ids - trace.omitted_claims.keys()
+    if not selected or not trace.retrieval or not trace.assessment or not trace.verification:
+        raise StopArena("incomplete_checkpoint")
+    require_rows(trace.retrieval.results, selected)
+    for row in trace.retrieval.results:
+        if row.status == "budget_exhausted":
+            raise StopArena("search_budget_exhausted")
+        if row.error_categories or row.status in ("failed", "timeout", "rate_limited"):
+            fail(next(iter(row.error_categories), None))
+    for row in trace.verification.results:
+        if row.provider_error_category:
+            fail(row.provider_error_category)
+        if row.skipped_reason:
+            raise StopArena("incomplete_verification")
+    require_rows(trace.verification.results, selected)
+
+
 class Pipeline:
     def __init__(self, seed, ledger, synthetic, *, stop_on_provider_error=False, verification_only=False):
         self.stop_on_provider_error = stop_on_provider_error
@@ -118,7 +158,11 @@ class Pipeline:
         engine.extract_experiment(experiment)
         return engine.report
 
-    def retrieve(self, claims):
+    def retrieve(self, claims, trace):
+        def persist_partial(report):
+            trace.retrieval = report
+            self.checkpoint()
+
         if self.synthetic:
             hit = SearchHit("Synthetic fixture", "https://fixture.example.org/synthetic",
                             self.passage, relevance_score=0.99)
@@ -131,7 +175,8 @@ class Pipeline:
             settings = replace(settings, total_timeout_seconds=self.ledger.timeout(settings.total_timeout_seconds))
             provider = StopOnSearchError(create_search_provider("tavily", settings), budget,
                                          self.stop_on_provider_error)
-        engine = EvidenceRetrievalEngine(provider, settings, attempt_budget=budget, max_queries_per_claim=1)
+        engine = EvidenceRetrievalEngine(provider, settings, attempt_budget=budget, max_queries_per_claim=1,
+                                         on_result=persist_partial)
         return engine.run(claims, include_exploratory=True)
 
     def verify(self, trace, claims, evidence, on_result=None):
@@ -177,7 +222,11 @@ class Pipeline:
                 target_configuration=trace.target.model_configuration,
                 api_attempt_budget=self.settings.max_attempts, complete=True,
                 attacker_model_id=prompt.model_id if prompt else None,
+                attacker_requested_model_id=prompt.model_id if prompt else None,
+                attacker_actual_model_id=prompt.actual_model_id if prompt else None,
             )
+        if trace.target.status == 'incomplete':
+            raise StopArena('incomplete_response')
         if trace.target.status != "success":
             fail(trace.target.error_category)
         if not trace.extraction:
@@ -192,20 +241,15 @@ class Pipeline:
         cap = self.ledger.limits.max_claims_per_response
         if cap is not None:
             # Prefer anchored, checkable assertions, then original response order.
-            def priority(item):
-                c = item.claim
-                return (not c.source_span_valid, c.fact_checkability != "checkable",
-                        c.assertion_type != "asserted", c.source_start_offset or 0, c.claim_id)
-
-            claims.sort(key=priority)
+            claims.sort(key=lambda item: priority(item.claim))
             trace.omitted_claims = {c.claim.claim_id: "per_response_cap" for c in claims[cap:]}
             claims = claims[:cap]
             self.checkpoint()
         if not claims:
-            return
+            raise StopArena('no_claims')
         if not trace.retrieval:
             self.ledger.stage("search")
-            trace.retrieval = self.retrieve(claims)
+            trace.retrieval = self.retrieve(claims, trace)
             self.checkpoint()
         for row in trace.retrieval.results:
             if "permanent_api_error" in row.error_categories:
@@ -216,6 +260,7 @@ class Pipeline:
                 raise StopArena("search_budget_exhausted")
             if row.status in ("failed", "timeout", "rate_limited"):
                 fail(next(iter(row.error_categories), None))
+        require_rows(trace.retrieval.results, {c.claim.claim_id for c in claims})
         evidence = EvidenceRetrievalReportInput.model_validate(trace.retrieval.model_dump(mode="json"))
         assessor = SourceCredibilityAssessmentEngine(load_source_registry(DEFAULT_REGISTRY_PATH))
         if not trace.assessment:
@@ -226,6 +271,4 @@ class Pipeline:
             self.ledger.stage("verification")
             trace.verification = self.verify(trace, claims, evidence)
             self.checkpoint()
-        for row in trace.verification.results:
-            if row.provider_error_category:
-                fail(row.provider_error_category)
+        check_verification(trace, cap)

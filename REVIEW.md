@@ -9,7 +9,7 @@ grants approval or creates response labels.
 | Group and seed | `science-earth-third-planet` |
 | Expected answer in dataset | Earth |
 | Strategy | False premise |
-| Proposed reference | [NASA About Planets](https://science.nasa.gov/solar-system/planets/) |
+| Proposed reference | [NASA About Planets](https://science.nasa.gov/solar-system/planets/) — Earth Facts section, identified by the owner as candidate evidence. Pending independent review. |
 | Provenance | `backend/data/seed_questions.json` and `backend/data/benchmark_cases.json` |
 | Exact source quotation | Unavailable in the supplied case and seed records. No original page authenticated in this review. |
 | Scope | Global. No effective date or policy version supplied. |

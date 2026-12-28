@@ -770,3 +770,46 @@ def test_rate_limit_stops_later_claims_even_after_partial_success() -> None:
     assert report.results[1].status is RetrievalStatus.SKIPPED
     assert report.results[1].skip_reason == "provider_rate_limited_before_claim"
     assert len(provider.calls) == 2
+
+
+@pytest.mark.parametrize("stop", ["cancelled", "time_limit", "failure", "interrupt"])
+def test_arena_preserves_first_search_after_interruption(tmp_path, monkeypatch, stop):
+    from core.adaptive_config import Ledger, Limits, StopArena, Usage
+    from engines import arena_pipeline
+    from schemas.adaptive import Trace
+    from schemas.prompt import ExploratoryQuestion
+    from engines.arena_orchestrator import save
+    trace, usage = Trace(), Usage()
+    path = tmp_path / "checkpoint.json"
+    clock = [0.]
+    def save_trace():
+        save(trace, path)
+    ledger = Ledger(Limits(max_seconds=2, max_search_attempts=2), usage, save_trace,
+                    lambda: stop == "cancelled" and trace.retrieval is not None, clock=lambda: clock[0])
+    class Deterministic(CountingApiProvider):
+        def search(self, request):
+            if self.calls:
+                raise SearchProviderError("permanent_api_error")
+            if stop == "time_limit":
+                clock[0] = 3
+            return super().search(request)
+    provider = Deterministic()
+    monkeypatch.setattr(arena_pipeline, "create_search_provider", lambda *args: provider)
+    monkeypatch.setattr(SearchSettings, "from_env", lambda **kwargs: make_settings(max_attempts=1))
+    pipeline = arena_pipeline.Pipeline(ExploratoryQuestion(question="What is Earth?", language="english"),
+                                       ledger, False, verification_only=True, stop_on_provider_error=True)
+    items = [make_input(), make_input("Venus is the second planet from the Sun.")]
+    if stop == "interrupt":
+        def interrupted():
+            save_trace()
+            if trace.retrieval:
+                raise KeyboardInterrupt
+        ledger.checkpoint = interrupted
+    if stop == "failure":
+        assert pipeline.retrieve(items, trace).results[1].error_categories
+    else:
+        with pytest.raises(KeyboardInterrupt if stop == "interrupt" else StopArena):
+            pipeline.retrieve(items, trace)
+    saved = Trace.model_validate_json(path.read_bytes())
+    assert saved.retrieval.results[0].evidence[0].original_url == sample_hit().url
+    assert usage.attempts["search"] == (2 if stop == "failure" else 1)
