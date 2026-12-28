@@ -509,6 +509,18 @@ were preserved without retries. **Zero of 15 cases qualified**, with zero
 of five in each language. Accuracy, detection rates, attack success and
 language gaps are undefined. No real repair improvement was established.
 
+#### Module 9 follow-up
+
+Reusing the saved candidate consumed one additional Gemini target attempt.
+HTTP 503 stopped the arena before downstream work. No searches ran.
+The separate synthetic retest used three Gemini attempts and no searches.
+Gemini returned reference `E1`. Python supplied the complete stored passage,
+including the sentence excluding 4 kg, and validated it against the plan.
+After a Windows checkpoint write failure, verification resumed from the
+saved extraction. The 3 kg claim received provisional support and remains
+unverified pending human review. Offline evaluation of the new reports
+returned **0/15 eligible pairs**. Performance metrics remain undefined.
+
 ### Planned
 
 - Expand reviewed conflict and response-repair cases.
