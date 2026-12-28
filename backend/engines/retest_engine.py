@@ -176,6 +176,7 @@ def synthetic_judge(report):
 
 
 def evaluate(data, report, ledger):
+    ledger.stage("extraction")
     extract(report, ledger)
     ledger.checkpoint()
     sources = {a.evidence_id: a.upstream_evidence for a in data.assessment.assessments}
@@ -190,12 +191,14 @@ def evaluate_extraction(sources, report, ledger):
     ledger.check()
     matches = align(report, result.claims)
     if result.claims:
+        ledger.stage("assessment")
         report.retrieval = relink(sources, report, result, matches)
         engine = SourceCredibilityAssessmentEngine(load_source_registry(DEFAULT_REGISTRY_PATH))
         report.assessment = engine.assess_report(report.retrieval)
         ledger.checkpoint()
         claims = [ClaimRetrievalInput(extracted_claim=c, source_text=result.source_text,
                                       source_provenance=result.source_provenance) for c in result.claims]
+        ledger.stage("verification")
         needed = sum(bool(r.evidence) for r in report.retrieval.results)
         if report.settings.provider == "mock" or not needed:
             settings = VerificationSettings(provider="mock")
@@ -206,7 +209,13 @@ def evaluate_extraction(sources, report, ledger):
             settings = VerificationSettings.from_env(provider_override="gemini", max_attempts_override=1)
             settings = replace(settings, request_timeout_seconds=ledger.timeout(settings.request_timeout_seconds))
             provider = create_verification_provider(settings, attempt_budget=budget)
-        verifier = EvidenceVerificationEngine(provider, settings, attempt_budget=budget, include_exploratory=True)
+        def persist_partial(partial):
+            report.verification = partial
+            ledger.checkpoint()
+
+        verifier = EvidenceVerificationEngine(provider, settings, attempt_budget=budget, include_exploratory=True,
+                                              on_result=persist_partial if ledger.on_stage else None,
+                                              stop_on_provider_error=ledger.stop_on_provider_error)
         report.verification = verifier.run(claims, report.retrieval, report.assessment,
                                            claim_report_id=report.extraction.report_id)
         ledger.checkpoint()

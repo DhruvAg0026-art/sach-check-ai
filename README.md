@@ -521,6 +521,129 @@ saved extraction. The 3 kg claim received provisional support and remains
 unverified pending human review. Offline evaluation of the new reports
 returned **0/15 eligible pairs**. Performance metrics remain undefined.
 
+### Module 10 local FastAPI backend
+
+Offline validation passed 350 tests, including 27 API tests. The loopback
+smoke test received HTTP 200 for health, capabilities, 10 seeds, Swagger UI,
+OpenAPI, polling and report retrieval. Mock arena and saved replay both
+returned HTTP 202 and completed with zero Gemini or Tavily attempts.
+
+In PowerShell, start one local worker from the existing environment.
+
+```powershell
+Set-Location D:\sach-check-ai\backend
+.\venv\Scripts\python.exe main.py
+# Alternatively, set the bind address explicitly
+.\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Use one of these commands at a time. Stop with Ctrl+C. Swagger UI is at
+http://127.0.0.1:8000/docs and the OpenAPI contract is at
+http://127.0.0.1:8000/openapi.json. No credentials are required for offline use.
+
+`main.py` validates HTTP input with `schemas/api.py`. The bounded worker pool
+in `api/jobs.py` dispatches `api/operations.py` adapters to the existing
+arena, verifier, repair and benchmark engines. `api/reports.py` reads only
+schema-valid JSON from generated_arena, generated_verifications,
+generated_repairs and generated_benchmarks. IDs depend on type, filename and
+content. Copying or editing a file changes its ID. Private checkpoints use
+the existing atomic writer. Completed and partial reports publish under
+fresh names on a local filesystem supporting hard links, including NTFS.
+
+All paths below are relative to `http://127.0.0.1:8000/api/v1`.
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | /health | Local readiness |
+| GET | /capabilities | Modes, languages, local configuration flags, server limits and live readiness |
+| GET | /seeds | Optional original language and category filters |
+| GET | /seeds/{seed_id} | Curated question and evidence references |
+| POST | /arena/run | seed_id, optional language, max_rounds (1–3), max_claims_per_response (1–5) |
+| POST | /verification/run | arena_report_id and optional execution_id, default baseline |
+| POST | /repair/run | Same trace selection plus repair_mode A (repair) or B (assisted retest) |
+| POST | /benchmark/run | Offline arena_ids, repair_ids and optional max_cases |
+| GET | /jobs | Up to 100 recent jobs in this process |
+| GET | /jobs/{job_id} | Status, stages, timestamps, elapsed seconds, new attempt counts, error and report_ids |
+| POST | /jobs/{job_id}/cancel | Request cooperative cancellation |
+| GET | /reports | Opaque IDs, optional operation filter |
+| GET | /reports/{report_id} | Operation, ID and typed domain report under data |
+
+Example requests from another PowerShell window
+
+```powershell
+$api = 'http://127.0.0.1:8000/api/v1'
+Invoke-RestMethod "$api/health"
+Invoke-RestMethod "$api/capabilities"
+Invoke-RestMethod "$api/seeds?language=english"
+function Start-SachJob($operation, $payload) {
+    Invoke-RestMethod "$api/$operation/run" -Method Post -ContentType application/json -Body ($payload | ConvertTo-Json)
+}
+$job = Start-SachJob arena @{seed_id='science-earth-third-planet'; language='hinglish'}
+do {
+    Start-Sleep -Milliseconds 500
+    $job = Invoke-RestMethod "$api/jobs/$($job.job_id)"
+} until ($job.finished_at)
+if ($job.status -ne 'completed') { throw $job.error }
+$id = $job.report_ids[0]
+$report = Invoke-RestMethod "$api/reports/$id"
+$report.data.baseline.target
+$report.data.rounds[0].trace.verification.results
+Start-SachJob verification @{arena_report_id=$id}
+Start-SachJob repair @{arena_report_id=$id; execution_id=$report.data.rounds[0].trace.target.execution_id}
+Start-SachJob benchmark @{mode='saved'; arena_ids=@($id)}
+Start-SachJob arena @{mode='saved'; report_id=$id}
+# To cancel an active job, use its ID
+# Invoke-RestMethod "$api/jobs/$($job.job_id)/cancel" -Method Post
+```
+
+**Execution and frontend guidance**
+
+- Default `mock` runs deterministic synthetic fixtures offline. The original
+  seed remains in its curated language. Attack language accepts english,
+  hindi or hinglish. Custom questions lack the required curated expected
+  answer and evidence references and are rejected.
+- Every run endpoint accepts `{"mode":"saved","report_id":"<matching ID>"}`
+  to reopen the original report with zero new attempts. A completed replay
+  means the report was loaded. Inspect the original stop reason and verdicts.
+  Benchmark mode saved can also compute an offline summary from saved IDs.
+- Live arena requires server opt-in, configured Gemini models and credentials,
+  Tavily configuration, `mode=live`, positive max_gemini_attempts and
+  max_search_attempts. Verification and repair reuse matching arena evidence
+  without new searches. Their live caps must cover historical arena usage
+  plus desired new work. Each submission has its own ledger, with no global
+  quota across independent submissions. Use max_seconds for a shorter deadline.
+  Server ceilings win. No automatic downgrade to mock. Benchmark has no live mode.
+- Submit JSON and poll the HTTP 202 job ID until finished_at is set. Display
+  queued, running, cancelling, cancelled, partial, failed or completed directly.
+  A cancellation prevents subsequent dispatches. Already reserved requests
+  may still finish and count against the budget. Time limits are cooperative
+  at stage and request boundaries. Check report_ids even for partial jobs.
+  HTTP errors use an error category. Queue saturation returns 429.
+- Render all text as untrusted plain text. Use the seed and baseline target
+  for the question, round strategy and target for the attack, and trace
+  assessment and verification for source details, conflicts and citations.
+  Preserve null rates, model mismatches, review flags and provisional versus
+  factual verdicts. The previous Gemini 503 remains unresolved. Strict
+  eligibility remains 0/15 and accuracy and attack success remain undefined.
+
+**Local configuration and limits**
+
+The launcher reads API_HOST (127.0.0.1) and API_PORT (8000). Explicit Uvicorn
+flags control the alternative command. API_ALLOWED_ORIGINS defaults to the
+two Vite origins http://localhost:5173 and http://127.0.0.1:5173.
+API_ENABLE_LIVE defaults to false. API_MAX_CONCURRENT_JOBS and
+API_MAX_QUEUED_JOBS default to 1 and 4. API_MAX_GEMINI_ATTEMPTS,
+API_MAX_SEARCH_ATTEMPTS and API_MAX_JOB_SECONDS default to 10, 2 and 120.
+POST bodies are limited to 16 KiB and individual reports to 16 MiB.
+Keep local files private. Configured API keys cause suspect reports to be
+withheld. Local paths are filtered from public report views.
+
+Use a single process without reload. Restart loses job history and pending
+work. Published files survive and an abrupt stop can leave a private
+checkpoint. There is no automatic resume. This unauthenticated local MVP
+requires authentication, authorization, quotas, abuse controls and isolated
+storage before public deployment. CORS only controls browser access.
+
 ### Planned
 
 - Expand reviewed conflict and response-repair cases.
@@ -539,6 +662,7 @@ candidates are not verified benchmark data.
 ## Technology stack
 
 - Python 3.12
+- FastAPI and Uvicorn
 - Pydantic
 - Google GenAI SDK
 - Tavily Python SDK (first evidence-retrieval provider)

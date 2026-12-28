@@ -43,6 +43,13 @@ class Ledger:
         self.limits, self.usage = limits, usage
         self.clock, self.cancelled, self.checkpoint = clock, cancelled, checkpoint
         self.started = clock() - usage.elapsed_seconds
+        self.on_stage = None
+        self.stop_on_provider_error = False
+
+    def stage(self, name):
+        if self.on_stage:
+            self.check()
+            self.on_stage(name)
 
     def tick(self):
         self.usage.elapsed_seconds = self.clock() - self.started
@@ -76,6 +83,14 @@ class Ledger:
         self.require(stage)
         self.usage.attempts[stage] = self.usage.attempts.get(stage, 0) + 1
         self.checkpoint()
+        if self.on_stage:
+            # Cancellation may have arrived during the atomic reservation.
+            try:
+                self.check()
+            except StopArena:
+                self.usage.attempts[stage] -= 1
+                self.checkpoint()
+                raise
 
     def requests(self, stage, cap=1):
         self.require(stage)

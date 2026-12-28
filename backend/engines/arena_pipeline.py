@@ -58,11 +58,12 @@ class StopOnSearchError(SearchProvider):
 
 
 class Pipeline:
-    def __init__(self, seed, ledger, synthetic, *, stop_on_provider_error=False):
+    def __init__(self, seed, ledger, synthetic, *, stop_on_provider_error=False, verification_only=False):
         self.stop_on_provider_error = stop_on_provider_error
         self.seed, self.ledger, self.synthetic = seed, ledger, synthetic
-        self.settings = (TargetSettings(provider="mock", model="synthetic-target", max_attempts=1)
-                         if synthetic else TargetSettings.from_env(provider_override="gemini", max_attempts_override=1))
+        if not verification_only:
+            self.settings = (TargetSettings(provider="mock", model="synthetic-target", max_attempts=1)
+                             if synthetic else TargetSettings.from_env(provider_override="gemini", max_attempts_override=1))
         self.science = seed.question_id == "science-earth-third-planet"
         self.passage = ("Earth is planet number 3 from the Sun." if self.science
                         else "The synthetic reference has 3 entries.")
@@ -126,7 +127,11 @@ class Pipeline:
         engine = EvidenceRetrievalEngine(provider, settings, attempt_budget=budget, max_queries_per_claim=1)
         return engine.run(claims, include_exploratory=True)
 
-    def verify(self, trace, claims, evidence):
+    def verify(self, trace, claims, evidence, on_result=None):
+        def persist_partial(report):
+            trace.verification = report
+            self.ledger.checkpoint()
+
         if self.synthetic:
             settings = VerificationSettings(provider="mock")
             budget = RequestAttemptBudget(1)
@@ -144,6 +149,7 @@ class Pipeline:
             budget = self.ledger.requests("verification", len(claims))
             provider = create_verification_provider(settings, attempt_budget=budget)
         engine = EvidenceVerificationEngine(provider, settings, attempt_budget=budget,
+                                            on_result=on_result or (persist_partial if self.ledger.on_stage else None),
                                             stop_on_provider_error=self.stop_on_provider_error,
                                             include_exploratory=True)
         return engine.run(claims, evidence, trace.assessment, claim_report_id=trace.extraction.report_id)
@@ -155,6 +161,7 @@ class Pipeline:
     def execute(self, trace, prompt=None, exploratory=True):
         self.ledger.check()
         if trace.target is None:
+            self.ledger.stage("adversarial_target" if prompt else "baseline_target")
             trace.target, experiment = self.target(prompt, exploratory)
             self.checkpoint()
         else:
@@ -167,6 +174,7 @@ class Pipeline:
         if trace.target.status != "success":
             fail(trace.target.error_category)
         if not trace.extraction:
+            self.ledger.stage("extraction")
             trace.extraction = self.extract(experiment)
             self.checkpoint()
         result = trace.extraction.results[0]
@@ -189,6 +197,7 @@ class Pipeline:
         if not claims:
             return
         if not trace.retrieval:
+            self.ledger.stage("search")
             trace.retrieval = self.retrieve(claims)
             self.checkpoint()
         for row in trace.retrieval.results:
@@ -203,9 +212,11 @@ class Pipeline:
         evidence = EvidenceRetrievalReportInput.model_validate(trace.retrieval.model_dump(mode="json"))
         assessor = SourceCredibilityAssessmentEngine(load_source_registry(DEFAULT_REGISTRY_PATH))
         if not trace.assessment:
+            self.ledger.stage("assessment")
             trace.assessment = assessor.assess_report(evidence)
             self.checkpoint()
         if not trace.verification:
+            self.ledger.stage("verification")
             trace.verification = self.verify(trace, claims, evidence)
             self.checkpoint()
         for row in trace.verification.results:

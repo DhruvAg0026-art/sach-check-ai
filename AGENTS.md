@@ -10,3 +10,4 @@
 - Keep keys in local environment settings. Never print secrets or stage real env files or reports. Use placeholders in .env.example.
 - Preserve inputs. Write separate UTF-8 JSON reports under the corresponding ignored `backend/generated_*` directory using existing atomic writers. Keep partial results and distinguish snippets from authenticated page content.
 - After each module report checks, limitations and API usage. Supply exact PowerShell commands for explicit Git staging, staged diff review, secret scanning, commit and push. Stop on failed checks.
+- Module 10 serves /api/v1 through backend/main.py. Run one local worker with .\venv\Scripts\python.exe main.py from backend. Keep live execution disabled by default. API tests must use temporary report roots and block external traffic. Use curated seed IDs and validated opaque report IDs only. Keep CLI defaults, cooperative cancellation, partial checkpoints and cumulative budgets intact.
