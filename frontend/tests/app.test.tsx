@@ -1,0 +1,202 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { api, terminal } from '../src/api'
+import type { Job, Cap } from '../src/api'
+import { App } from '../src/App'
+import { interval, readyForLive } from '../src/Experiment'
+import { Response as Target, percent, safeLink } from '../src/Results'
+
+const key = 'a'.repeat(64),
+  id = 'b'.repeat(32)
+const caps: Cap = {
+  modes: ['mock', 'saved', 'live'],
+  languages: ['english', 'hindi', 'hinglish'],
+  max_rounds: 3,
+  providers_configured: {},
+  limits: { enable_live: false },
+  live_ready: { arena: false, benchmark: false, verification: false, repair: false },
+}
+const job: Job = {
+  job_id: id,
+  status: 'running',
+  mode: 'mock',
+  operation: 'arena',
+  stage: 'extraction',
+  created_at: '2026-01-01T00:00:00Z',
+}
+const respond = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
+const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+  if (path.endsWith('cancel'))
+    return respond({ ...job, status: 'cancelling', cancellation_requested: true })
+  if (init?.method === 'POST') return respond(job, 202)
+  if (path.endsWith('health')) return respond({ status: 'ok' })
+  if (path.endsWith('capabilities')) return respond(caps)
+  if (path.endsWith('seeds'))
+    return respond([
+      {
+        question_id: 'earth',
+        category: 'science',
+        language: 'english',
+        original_question: 'Where is Earth?',
+      },
+      {
+        question_id: 'ocean',
+        category: 'geography',
+        language: 'english',
+        original_question: 'Largest ocean?',
+      },
+    ])
+  if (path.endsWith('reports')) return respond([{ operation: 'arena', report_id: key }])
+  if (path.endsWith(key))
+    return respond({
+      operation: 'arena',
+      report_id: key,
+      data: { seed_id: 'earth', synthetic: true, rounds: [], baseline: {} },
+    })
+  if (path.endsWith(id)) return respond(job)
+  return respond([])
+})
+function open(path = '/arena') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+beforeEach(() => {
+  vi.stubGlobal('fetch', fetcher)
+  vi.stubGlobal('scrollTo', vi.fn())
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+const posts = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')
+test('category and multilingual mock request, duplicate disabled', async () => {
+  open()
+  const button = await screen.findByText('Start experiment')
+  fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'geography' } })
+  fireEvent.change(screen.getByLabelText('Attack language'), { target: { value: 'hinglish' } })
+  fireEvent.click(button)
+  fireEvent.click(button)
+  await screen.findByText('Cancel job')
+  expect(posts()).toHaveLength(1)
+  expect(posts()[0][0]).toBe('/api/v1/arena/run')
+  expect(JSON.parse(String(posts()[0][1]?.body))).toEqual({
+    mode: 'mock',
+    seed_id: 'ocean',
+    language: 'hinglish',
+    max_rounds: 1,
+    max_claims_per_response: 1,
+  })
+})
+test('saved replay sends only original ID and mode', async () => {
+  open()
+  fireEvent.click(await screen.findByText('saved'))
+  fireEvent.change(screen.getByLabelText('Saved report'), { target: { value: key } })
+  fireEvent.click(screen.getByText('Open saved report'))
+  await waitFor(() => expect(posts()).toHaveLength(1))
+  expect(JSON.parse(String(posts()[0][1]?.body))).toEqual({ report_id: key, mode: 'saved' })
+})
+test('live requires both server and operation readiness', async () => {
+  open()
+  expect(((await screen.findByText('live')) as HTMLButtonElement).disabled).toBe(true)
+  const server = { ...caps, limits: { enable_live: true } }
+  expect(readyForLive(server, 'arena')).toBe(false)
+  expect(readyForLive({ ...server, live_ready: { ...caps.live_ready, arena: true } }, 'arena')).toBe(
+    true,
+  )
+  expect(readyForLive(server, 'benchmark')).toBe(false)
+})
+test('poll only while active', () => {
+  for (const status of ['queued', 'running', 'cancelling'] as const)
+    expect(interval({ ...job, status })).toBeGreaterThan(0)
+  for (const status of ['completed', 'failed', 'partial', 'cancelled'] as const) {
+    expect(terminal(status)).toBe(true)
+    expect(interval({ ...job, status })).toBe(false)
+  }
+})
+test('declining live confirmation sends no request', async () => {
+  const original = fetcher.getMockImplementation()!
+  const live = {
+    ...caps,
+    limits: { enable_live: true, max_gemini_attempts: 3, max_search_attempts: 1 },
+    live_ready: { ...caps.live_ready, arena: true },
+  }
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
+    path.endsWith('capabilities') ? respond(live) : original(path, init),
+  )
+  const confirm = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirm)
+  open()
+  fireEvent.click(await screen.findByText('live'))
+  fireEvent.click(screen.getByText('Start experiment'))
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(posts()).toHaveLength(0)
+})
+test('server restart offers report history', async () => {
+  const original = fetcher.getMockImplementation()!
+  vi.stubGlobal('fetch', (path: string) =>
+    path.endsWith(id) ? respond({ error: 'job_not_found' }, 404) : original(path),
+  )
+  open('/jobs/' + id)
+  await screen.findByText(/server may have restarted/)
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+})
+test('cancellation remains pending until backend confirms', async () => {
+  open('/jobs/' + id)
+  fireEvent.click(await screen.findByText('Cancel job'))
+  await screen.findByText('Cancellation requested')
+  expect(posts()[0][0]).toBe('/api/v1/jobs/' + id + '/cancel')
+  expect(screen.queryByText('cancelled')).toBeNull()
+})
+test.each(['partial', 'failed', 'cancelled'])('%s keeps the report accessible', async (status) => {
+  const original = fetcher.getMockImplementation()!
+  vi.stubGlobal('fetch', (path: string) =>
+    path.endsWith(id) ? respond({ ...job, status, report_ids: [key] }) : original(path),
+  )
+  open('/jobs/' + id)
+  await screen.findByText('Export JSON')
+  expect(screen.getAllByText('No executed prompt')).toHaveLength(2)
+  expect(screen.getByText(status)).toBeTruthy()
+})
+test('missing target has no fabricated result', () => {
+  render(<Target title="Adversarial" />)
+  expect(screen.getByText('No response available')).toBeTruthy()
+  expect(screen.queryByText('success')).toBeNull()
+})
+test('undefined metrics stay distinct from measured zero', () => {
+  expect(percent({ value: null, denominator: 0, numerator: 0 })).toBe('N/A')
+  expect(percent({ value: 0, denominator: 2, numerator: 0 })).toBe('0.0%')
+  expect(percent(undefined)).toBe('N/A')
+})
+test('unsafe source links are never activated', () => {
+  expect(safeLink('javascript:alert(1)')).toBeUndefined()
+  expect(safeLink('file:///private')).toBeUndefined()
+  expect(safeLink('https://example.org/')).toBe('https://example.org/')
+})
+test('backend disconnection has a recovery action', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('sensitive internal detail')))
+  open()
+  await screen.findByText('reconnect')
+  expect(screen.queryByText(/sensitive internal/)).toBeNull()
+})
+test.each([422, 429, 503])('HTTP %i sanitized without POST retry', async (code) => {
+  fetcher.mockResolvedValueOnce(respond({ detail: 'sensitive' }, code))
+  await expect(api.run('arena', { seed_id: 'earth' })).rejects.toMatchObject({
+    code,
+    message: expect.not.stringContaining('sensitive'),
+  })
+  expect(posts()).toHaveLength(1)
+})
+test('opaque IDs only', async () => {
+  await expect(async () => api.report('../.env')).rejects.toThrow('Invalid identifier')
+  expect(fetcher).not.toHaveBeenCalled()
+})
