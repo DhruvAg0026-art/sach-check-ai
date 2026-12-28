@@ -21,6 +21,8 @@ def main(argv=None):
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--include-exploratory", action="store_true")
     parser.add_argument("--semantic", action="store_true", help="Allow bounded semantic quality review")
+    parser.add_argument("--require-quality-pass", action="store_true")
+    parser.add_argument("--max-claims-per-response", type=int)
     parser.add_argument("--full-pipeline", action="store_true", help="Explicitly enable live targets and searches for Gemini")
     for name in ("max-rounds", "max-candidates-per-round", "max-gemini-attempts", "max-search-attempts"):
         parser.add_argument("--" + name, type=int)
@@ -51,6 +53,7 @@ def main(argv=None):
                                                                 if s.question_id == seed_id),
                                  limits=Limits(stage_limits=stages, **values),
                                  include_exploratory=args.include_exploratory, semantic=args.semantic,
+                                 require_quality_pass=args.require_quality_pass,
                                  candidate_only=provider == "gemini" and not args.full_pipeline)
         seed = next(s for s in load_seed_questions() if s.question_id == report.seed_id)
         output = args.output or ROOT / "generated_arena" / f"{report.arena_run_id}-{len(report.rounds)}.json"

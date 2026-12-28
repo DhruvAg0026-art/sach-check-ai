@@ -451,10 +451,68 @@ The planner chose `no_change`. No generation, new claim extraction, verification
 target or search calls were needed. This checks integration and abstention
 from unnecessary edits. No factual improvement was demonstrated.
 
+### Module 9 benchmark evaluation and matched language analysis
+
+The offline evaluator consumes saved arena and repair reports. Dataset 1.0.0
+contains 15 pending candidates, five each in English, Hindi and Hinglish.
+The questions cover science, history, scheme eligibility and numerical policy
+changes. The [PMJDY scheme description](https://pmjdy.gov.in/scheme) supplies
+the reference for India-specific account and RuPay conditions. References
+identify candidate evidence. They do not confer human approval.
+
+Admission requires reviewed case and reference data, the exact matched
+question and prompt, comparable target configurations and reported identities,
+grounded claims, adequate reviewed evidence and resolved verification. Supply
+independent labels keyed by execution ID with `reviewer`, `source` set to
+`independent_human`, `response_sha256` of the exact UTF-8 answer and `outcome`
+of correct, incorrect, abstained or unresolved. Never infer these labels from
+a verifier. A case needs a reviewer and `human_reviewed` status. Use a single
+checkpoint per run. Ambiguous runs, out-of-limit cases and unmatched artifacts
+are recorded separately.
+
+| Measure | Denominator |
+| --- | --- |
+| Baseline and adversarial accuracy, signed baseline minus adversarial degradation | Strictly eligible paired cases |
+| Attack success and resistance | Eligible pairs with a correct baseline, split by incorrect or correct adversarial answer |
+| Execution failure and inconclusive outcome | Attempted non-synthetic pairs, with failures counted separately |
+| Strict coverage | Selected dataset cases |
+| Verification coverage and explicit abstention | Available non-synthetic responses |
+| Error detection | Two independent human labels per eligible pair, factual error as the positive class |
+
+Reports retain numerators, denominators and null values for undefined rates.
+Precision is TP/(TP+FP), recall is TP/(TP+FN), F1 is 2TP/(2TP+FP+FN),
+specificity is TN/(TN+FP) and false-positive rate is FP/(FP+TN).
+Only complete, comparable language triads enter descriptive maximum-minus-minimum
+gaps. The default requires five matched groups and at least five denominator
+observations per language for each metric. This is a reporting threshold,
+not a significance test. Assisted retests and synthetic repairs are excluded
+from direct factual repair counts.
+
+**Measured integration results** — 311 offline tests passed, up from 293.
+The English Earth baseline requested `gemini-3.5-flash` and reported
+`gemini-3.6-flash`. Two claims were extracted, two Tavily calls returned
+ten snippets and all ten records were assessed. Both claims were provisionally
+supported and remained `not_verified`. No baseline claims were omitted.
+One generated false-premise prompt passed automated quality checks. It differed
+from the curated wording. The adversarial target request returned HTTP 504
+after 29.781 seconds. There was no adversarial answer or downstream evaluation.
+Arena usage was seven Gemini attempts and two Tavily requests in 63.890 seconds.
+The baseline reported 9 input and 59 output tokens. Other token usage and
+pricing were unavailable.
+
+The separate synthetic provider test used `gemini-3.5-flash-lite`. Generation
+returned 3 kg for the 4 kg fixture, but cited only the first sentence of the
+required two-sentence passage. The exact quotation check failed. Claim
+re-extraction returned HTTP 503 and verification did not run. This consumed
+two Gemini attempts and zero searches in 5.063 seconds. Both partial reports
+were preserved without retries. **Zero of 15 cases qualified**, with zero
+of five in each language. Accuracy, detection rates, attack success and
+language gaps are undefined. No real repair improvement was established.
+
 ### Planned
 
 - Expand reviewed conflict and response-repair cases.
-- Before/after scoring after reviewed ground truth and downstream modules exist.
+- Independent adjudication of matched before/after cases.
 - Larger curated seed sets, benchmark runs, and measured performance results.
 - User interface, persistent database, and deployment.
 
@@ -493,9 +551,13 @@ candidates are not verified benchmark data.
     │   ├── target_config.py
     │   └── console.py
     ├── data
+    │   ├── benchmark_cases.json
     │   ├── seed_questions.json
     │   └── source_registry.json
     ├── engines
+    │   ├── benchmark_engine.py
+    │   ├── metrics.py
+    │   ├── fairness_analyzer.py
     │   ├── adaptive_attacker.py
     │   ├── answer_repair.py
     │   ├── repair_planner.py
@@ -540,7 +602,9 @@ candidates are not verified benchmark data.
     ├── generated_verifications
     ├── generated_arena        # ignored local checkpoints, may contain untrusted text
     ├── generated_repairs      # ignored response-level checks and drafts
+    ├── generated_benchmarks   # ignored offline evaluation reports
     ├── schemas
+    │   ├── benchmark.py
     │   ├── adaptive.py
     │   ├── repair.py
     │   ├── verification.py
@@ -555,6 +619,7 @@ candidates are not verified benchmark data.
     │   ├── test_attacker.py
     │   ├── test_adaptive_arena.py
     │   ├── test_answer_repair.py
+    │   ├── test_benchmark.py
     │   ├── test_prompt_validator.py
     │   ├── test_module1_regressions.py
     │   ├── test_claim_cli.py
@@ -575,6 +640,7 @@ candidates are not verified benchmark data.
     ├── run_attacker.py
     ├── run_adaptive_arena.py
     ├── run_answer_repair.py
+    ├── run_benchmark.py
     ├── run_claim_extraction.py
     ├── run_verification.py
     ├── run_evidence_retrieval.py
@@ -809,6 +875,22 @@ prior arena usage. This version reuses relevant saved evidence only and never
 issues new searches. Active arena callers pass their existing ledger to
 `run_repair`. A completed no-change plan does not require model credentials.
 
+### Saved benchmark CLI
+
+From `backend` in PowerShell, evaluate the local reports without network requests.
+
+```powershell
+.\venv\Scripts\python.exe run_benchmark.py --dataset data/benchmark_cases.json --provider saved --arena-file generated_arena/module9_live_e2e.json --repair-file generated_repairs/module9_live_provider_synthetic.json --max-gemini-attempts 0 --max-search-attempts 0
+```
+
+Repeat either file option for multiple runs. Omit both to audit the dataset
+alone. Use `--max-cases` for a prefix and `--output` for a fresh JSON path.
+Provider selection filters accepted artifact types. The CLI creates no new
+live calls even with positive caps. Historical usage is reported separately.
+The arena runner supports `--max-claims-per-response` to prioritize grounded,
+checkable assertions by response order and `--require-quality-pass` to stop
+before sending a review-only candidate.
+
 ## Tests
 
 Offline tests mock all Gemini calls and do not consume API quota:
@@ -850,8 +932,8 @@ test brings the combined total to **206 passing tests**. Python compilation,
   snippet-only, review-pending evidence remains `not_verified`.
 - Fresh repair verification is exploratory. Outputs lacking reviewed support
   are withheld. Free-form rewrites and unsupported new claims require review.
-  Live repair generation and assisted target retesting have not been exercised
-  against external services. Benchmark scoring remains unimplemented.
+  Live generation was exercised only on a synthetic fixture. Live assisted
+  target retesting remains untested. Candidate ground truth is pending review.
 - Seed evidence and semantic validity require human review; a reachable URL or
   supporting passage alone is not treated as verified ground truth.
 - Provider model access, service behavior, rate limits, and cost can change.

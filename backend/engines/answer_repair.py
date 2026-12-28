@@ -12,7 +12,7 @@ from schemas.repair import RepairReport
 
 
 def run_repair(data, settings, limits, output, *, mode="A", include_exploratory=False,
-               ledger=None, usage=None, provider=None, target_provider=None):
+               ledger=None, usage=None, provider=None, target_provider=None, live_synthetic_fixture=False):
     """An active arena passes its Ledger. A saved arena passes its cumulative Usage."""
     if output.exists() or output.suffix.lower() != ".json":
         raise ValueError("Supply a new JSON report path")
@@ -21,6 +21,14 @@ def run_repair(data, settings, limits, output, *, mode="A", include_exploratory=
     usage = usage or Usage()
     t = data.target
     decisions = plan(data)
+    if live_synthetic_fixture and not (
+        data.synthetic and mode == "A" and settings.provider == "gemini" and settings.max_attempts == 1
+        and t.seed_id == "synthetic-mass" and t.provider == "mock"
+        and len(decisions) == 1 and decisions[0].action == "correct"
+        and limits.max_gemini_attempts <= 3 and limits.max_search_attempts == 0
+        and all(limits.stage_limits.get(k) == 1 for k in ("repair", "extraction", "verification"))
+    ):
+        raise ValueError("Only the bounded synthetic mass fixture can opt into live repair")
     original = next(r for r in data.extraction.results if r.source_provenance.execution_id == t.execution_id)
     source_synthetic = (data.synthetic or t.provider == "mock"
                         or data.verification.provider_configuration.provider == "mock"
@@ -36,6 +44,7 @@ def run_repair(data, settings, limits, output, *, mode="A", include_exploratory=
     if data.arena_run_id:
         source_ids["arena"] = data.arena_run_id
     report = RepairReport(
+        live_synthetic_fixture=live_synthetic_fixture,
         original_execution_id=t.execution_id, original_response=t.raw_response, original_question=t.input_prompt,
         original_target=t, source_ids=source_ids, response_sha256=digest(t.raw_response),
         original_provenance=original.source_provenance, original_extraction_model=original.extraction_model,
@@ -67,7 +76,7 @@ def run_repair(data, settings, limits, output, *, mode="A", include_exploratory=
             return report
         if exploratory and not include_exploratory:
             raise StopArena("exploratory_opt_in_required")
-        if source_synthetic and settings.provider != "mock":
+        if source_synthetic and settings.provider != "mock" and not live_synthetic_fixture:
             raise StopArena("synthetic_input_offline_only")
         ledger.check()
         expected = authorized_draft(t.raw_response, decisions, t.language)

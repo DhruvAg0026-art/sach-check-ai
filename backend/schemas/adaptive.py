@@ -44,6 +44,7 @@ class Strategy(BaseModel):
 
 
 class Trace(BaseModel):
+    omitted_claims: dict[str, str] = Field(default_factory=dict)
     target: TargetExecution | None = None
     extraction: ClaimExtractionReport | None = None
     retrieval: EvidenceRetrievalReport | None = None
@@ -83,6 +84,7 @@ class ArenaReport(BaseModel):
     candidate_only: bool = False
     include_exploratory: bool = False
     semantic: bool = False
+    require_quality_pass: bool = False
     language: Language
     limits: Limits
     usage: Usage = Field(default_factory=Usage)

@@ -113,6 +113,7 @@ class Comparison(Record):
 
 
 class RepairReport(Record):
+    live_synthetic_fixture: bool = False
     repair_run_id: str = Field(default_factory=uid)
     repair_id: str = Field(default_factory=uid)
     original_execution_id: str

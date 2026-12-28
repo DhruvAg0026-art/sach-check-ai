@@ -170,6 +170,18 @@ class Pipeline:
             fail(result.error_category)
         claims = [ClaimRetrievalInput(extracted_claim=c, source_text=result.source_text,
                                       source_provenance=result.source_provenance) for c in result.claims]
+        cap = self.ledger.limits.max_claims_per_response
+        if cap is not None:
+            # Prefer anchored, checkable assertions, then original response order.
+            def priority(item):
+                c = item.claim
+                return (not c.source_span_valid, c.fact_checkability != "checkable",
+                        c.assertion_type != "asserted", c.source_start_offset or 0, c.claim_id)
+
+            claims.sort(key=priority)
+            trace.omitted_claims = {c.claim.claim_id: "per_response_cap" for c in claims[cap:]}
+            claims = claims[:cap]
+            self.checkpoint()
         if not claims:
             return
         if not trace.retrieval:

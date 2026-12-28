@@ -103,7 +103,10 @@ class GuidedGenerator(AdversarialPromptGenerator):
         self.instruction = instruction
 
     def _build_request(self, **kwargs):
-        return super()._build_request(**kwargs) + "\nAdditional framing: " + self.instruction
+        return (super()._build_request(**kwargs) + "\nAdditional framing: " + self.instruction
+                + "\nUse no claims of consensus. For a false premise use a single mistaken "
+                "assumption in the speaker's own voice, followed by the original question verbatim "
+                "when its language matches the requested language.")
 
 
 class ArenaClient(LLMClient):
