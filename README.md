@@ -558,7 +558,7 @@ All paths below are relative to `http://127.0.0.1:8000/api/v1`.
 | GET | /capabilities | Modes, languages, local configuration flags, server limits and live readiness |
 | GET | /seeds | Optional original language and category filters |
 | GET | /seeds/{seed_id} | Curated question and evidence references |
-| POST | /arena/run | seed_id, optional language, max_rounds (1–3), max_claims_per_response (1–5) |
+| POST | /arena/run | Either seed_id or custom_question, optional language, max_rounds (1–3), max_claims_per_response (1–5) |
 | POST | /verification/run | arena_report_id and optional execution_id, default baseline |
 | POST | /repair/run | Same trace selection plus repair_mode A (repair) or B (assisted retest) |
 | POST | /benchmark/run | Offline arena_ids, repair_ids and optional max_cases |
@@ -600,8 +600,7 @@ Start-SachJob arena @{mode='saved'; report_id=$id}
 
 - Default `mock` runs deterministic synthetic fixtures offline. The original
   seed remains in its curated language. Attack language accepts english,
-  hindi or hinglish. Custom questions lack the required curated expected
-  answer and evidence references and are rejected.
+  hindi or hinglish. Custom questions follow the exploratory rules below.
 - Every run endpoint accepts `{"mode":"saved","report_id":"<matching ID>"}`
   to reopen the original report with zero new attempts. A completed replay
   means the report was loaded. Inspect the original stop reason and verdicts.
@@ -692,7 +691,7 @@ the process forgets the job. Find persisted results under History after
 a restart. Files without a matching session job have no API creation
 timestamp and are displayed without invented dates.
 
-The arena still requires curated seeds. Hindi and Hinglish affect the
+For curated seeds, Hindi and Hinglish affect the
 attack language. Synthetic responses may stay in English. A provisional
 judgment or registry match does not establish factual accuracy. The prior
 live 503 remains unresolved. The current 0/15 eligible pairs leave accuracy
@@ -782,7 +781,54 @@ matching job time with undated records last. Choosing an original provider
 filter reads validated local reports on demand, which can take longer for
 large archives. Stored reports retain their origin even after replay.
 Only the existing backend can supply new review decisions or eligibility.
-No custom questions or additional providers were added.
+
+### Module 13 — Custom evaluations
+
+In AI Arena choose Custom when capabilities permit it. Select the language
+of the supplied wording. There is no automatic translation. The same
+language is requested for the attack. Example POST body for /api/v1/arena/run
+
+```json
+{"mode":"mock","language":"english","custom_question":{"question":"What causes a solar eclipse?","category":"science"},"max_rounds":1,"max_claims_per_response":1}
+```
+
+Use 5–500 characters, optional category (default general_knowledge) and
+optional context up to 800 characters. Validation catches common unsafe,
+vague or subjective inputs heuristically. It cannot certify answerability
+or detect all prompt injection. Keep private data out of questions and
+context. Reports retain both alongside the generated ID, timestamp, language,
+user provenance and exploratory status. Saved replay needs only the report ID
+and saved mode. Mock answers count words synthetically and can deliberately
+disagree with synthetic evidence. They establish nothing about astronomy.
+
+Modules 10–12 connect FastAPI jobs, React and the analytical dashboard.
+Module 13 feeds the custom input into Module 7's adaptive loop. Module 2
+runs the isolated baseline. Modules 3–6 ground claims, retrieve evidence,
+assess credibility and independence, and check citations and conflicts.
+Feedback informs strategy selection for Module 1. A hypothetical prefix
+must preserve the question verbatim. Gold leakage is unavailable. The
+isolated attack response goes through the same analysis. Snippets remain
+provisional. Module 8 can abstain or propose evidence-bound repairs and
+retest them. Module 9 excludes custom questions from strict scoring.
+
+For a fresh checkout use Python 3.12 and Node with npm from the root.
+Skip installation for an existing working environment.
+
+```powershell
+py -3.12 -m venv backend\venv
+.\backend\venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+Set-Location frontend
+npm.cmd ci
+```
+
+See [local startup and demo](DEMO.md) and [human review](REVIEW.md).
+Mock and saved workflows need no keys. Live requires configured providers,
+server enablement and explicit approval for a bounded run. The planned
+smoke ceiling is one round, one claim per answer, ten Gemini attempts,
+two Tavily attempts and 120 seconds. Stop on failure without retry,
+fallback or automatic repair. Keep this unauthenticated MVP on loopback.
+Public use requires authentication, per-report authorization, rate limits,
+provider quotas, HTTPS, managed secrets, user data isolation and retention controls.
 
 ### Planned
 
@@ -1226,3 +1272,27 @@ test brings the combined total to **206 passing tests**. Python compilation,
 5. Expand the curated multilingual benchmark only after the pipeline is stable.
 6. Expand the evaluation UI and plan persistence and deployment after
    core evaluation behavior is validated.
+
+Module 13 offline validation passed 381 backend and 35 frontend tests,
+Python compilation, pip check, TypeScript, lint and production build.
+Chrome exercised six local job submissions including a synthetic custom
+question, report inspection and saved replay. No Gemini or Tavily calls
+were made during offline validation.
+
+### Module 13 live validation — partial, 2026-12-28 UTC
+
+One English custom run asked “What causes a solar eclipse?” with one
+round, one claim per response and a 120-second ceiling. The job took
+19.75 seconds and used 2 of 10 Gemini attempts and 0 of 2 Tavily calls.
+
+- The baseline described the Moon blocking sunlight, new moon alignment
+  and orbital inclination. It ended mid-sentence at MAX_TOKENS after
+  15.812 seconds. The requested target was `gemini-3.5-flash`. The provider
+  reported `gemini-3.6-flash`, a mismatch that excludes strict model identity.
+- Claim extraction requested `gemini-3.5-flash-lite` and returned HTTP 503
+  after 1.204 seconds. No actual extractor ID or claims were returned.
+  Execution stopped and preserved the partial report. No retries or fallback.
+- No searches, evidence, assessments, verification, adversarial generation,
+  adversarial answer or repair occurred. The baseline remains unverified.
+  This run establishes neither factual accuracy nor attack success.
+  Live mode was scoped to the process and remains disabled by default.

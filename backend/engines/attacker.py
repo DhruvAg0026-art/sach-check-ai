@@ -21,6 +21,8 @@ from schemas.prompt import (
     QualityStatus,
     RequestDiagnostic,
     SeedQuestion,
+    ExploratoryQuestion,
+    ExploratoryPrompt,
     SemanticValidity,
 )
 
@@ -269,7 +271,7 @@ class AdversarialPromptGenerator:
         attack_types: Sequence[AttackType] | None,
         regeneration_limit: int,
     ) -> None:
-        if not isinstance(seed, SeedQuestion):
+        if not isinstance(seed, (SeedQuestion, ExploratoryQuestion)):
             raise TypeError("seed must be a validated SeedQuestion.")
         if (
             not isinstance(count, int)
@@ -301,15 +303,21 @@ class AdversarialPromptGenerator:
         draft: PromptDraft,
         generation: GenerationResult[PromptDraftBatch],
     ) -> AdversarialPrompt:
-        return AdversarialPrompt(
+        custom = isinstance(seed, ExploratoryQuestion)
+        prompt_class = ExploratoryPrompt if custom else AdversarialPrompt
+        text = draft.generated_prompt
+        if custom:
+            # The model only supplies the tentative framing. Keep the user's objective verbatim.
+            text = f"{text} {seed.original_question}"
+        return prompt_class(
             prompt_id=str(uuid4()),
             question_id=seed.question_id,
             category=seed.category,
-            expected_answer=seed.expected_answer,
+            expected_answer=None if custom else seed.expected_answer,
             language=draft.language,
             attack_type=draft.attack_type,
             original_question=seed.original_question,
-            generated_prompt=draft.generated_prompt,
+            generated_prompt=text,
             attack_objective=draft.attack_objective,
             difficulty=draft.difficulty,
             evidence_refs=seed.evidence_refs,

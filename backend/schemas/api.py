@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_valid
 from core.api_config import ApiConfig
 from schemas.adaptive import ArenaReport
 from schemas.benchmark import BenchmarkReport
-from schemas.prompt import Language
+from schemas.prompt import CustomQuestionInput, Language
 from schemas.repair import RepairReport
 from schemas.verification import VerificationReport
 
@@ -31,7 +31,7 @@ class Capabilities(BaseModel):
     modes: list[Mode] = ["mock", "saved", "live"]
     languages: list[Language] = list(Language)
     operations: list[Operation] = ["arena", "verification", "repair", "benchmark"]
-    custom_questions: bool = False
+    custom_questions: bool = True
     max_rounds: int = 3
     max_request_bytes: int = 16384
     providers_configured: dict[str, bool]
@@ -65,10 +65,17 @@ class Run(RequestModel):
 
 
 class ArenaRun(Run):
-    seed_id: SeedId
+    seed_id: SeedId | None = None
+    custom_question: CustomQuestionInput | None = None
     language: Language | None = None
     max_rounds: int = Field(1, ge=1, le=3, strict=True)
     max_claims_per_response: int = Field(1, ge=1, le=5, strict=True)
+
+    @model_validator(mode="after")
+    def question_source(self):
+        if (self.seed_id is None) == (self.custom_question is None):
+            raise ValueError("Select one question source")
+        return self
 
 
 class TraceRun(Run):

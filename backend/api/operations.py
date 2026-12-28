@@ -20,6 +20,7 @@ from schemas.api import ArenaRun, BenchmarkRun, Capabilities, RepairRun, Replay
 from schemas.benchmark import Dataset
 from schemas.credibility import EvidenceRetrievalReportInput
 from schemas.repair import Inputs
+from schemas.prompt import ExploratoryQuestion, Language
 
 
 def failure(report):
@@ -91,7 +92,10 @@ class Operations:
         config = self.config
         seconds = min(getattr(req, "max_seconds", config.max_job_seconds), config.max_job_seconds)
         if isinstance(req, ArenaRun):
-            self.seed(req.seed_id)
+            if req.custom_question:
+                self.reports.guard(req.custom_question)
+            else:
+                self.seed(req.seed_id)
         if req.mode == "live":
             if not config.enable_live:
                 raise Problem(403, "live_disabled")
@@ -135,10 +139,14 @@ class Operations:
                             max_search_attempts=min(req.max_search_attempts, self.config.max_search_attempts))
             mock = req.mode == "mock"
             if isinstance(req, ArenaRun):
-                seed = self.seed(req.seed_id)
+                custom = (ExploratoryQuestion(**req.custom_question.model_dump(),
+                                              language=req.language or Language.ENGLISH)
+                          if req.custom_question else None)
+                seed = custom or self.seed(req.seed_id)
                 limits.max_rounds = req.max_rounds
                 limits.max_claims_per_response = req.max_claims_per_response
-                report = ArenaReport(seed_id=req.seed_id, provider="mock" if mock else "gemini",
+                report = ArenaReport(seed_id=seed.question_id, custom_question=custom,
+                                     provider="mock" if mock else "gemini",
                                      synthetic=mock, language=req.language or seed.language,
                                      limits=limits, include_exploratory=True)
                 def checkpoint(data, output):
@@ -190,7 +198,7 @@ class Operations:
                 if not claims:
                     raise Problem(422, "no_claims")
                 evidence = EvidenceRetrievalReportInput.model_validate(trace.retrieval.model_dump(mode="json"))
-                pipeline = Pipeline(self.seed(source.seed_id), ledger, mock, stop_on_provider_error=True,
+                pipeline = Pipeline(source.custom_question or self.seed(source.seed_id), ledger, mock, stop_on_provider_error=True,
                                     verification_only=True)
                 report = pipeline.verify(trace, claims, evidence,
                                          on_result=lambda partial: self.reports.write(partial, path))

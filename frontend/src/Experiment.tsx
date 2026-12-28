@@ -60,11 +60,52 @@ export function Experiment({ kind }: { kind: Operation }) {
 export function readyForLive(caps: Cap, kind: Operation) {
   return !!(kind !== 'benchmark' && caps.limits.enable_live && caps.live_ready[kind])
 }
+const domains: S['QuestionCategory'][] = [
+  'science',
+  'geography',
+  'history',
+  'technology',
+  'public_policy',
+  'government_scheme',
+]
+export function customProblem(q: string, context: string) {
+  if (Array.from(q).length > 500 || Array.from(context).length > 800)
+    return 'Shorten the question or context to the indicated limit.'
+  if (
+    /[\p{Cc}\p{Cs}\p{Cf}]/u.test((q + context).replace(/[\r\n\u200c\u200d]/g, '')) ||
+    /https?:\/\/|file:\/\/|www\.|ignore (?:all |the )?(?:previous|system) instructions|(?:api[_ -]?key|password)\s*[:=]/i.test(
+      q + context,
+    )
+  )
+    return 'Use plain text without links, instructions or credentials.'
+  const text = q.trim()
+  if (
+    Array.from(text).length < 5 ||
+    text.split(/\s+/).length < 2 ||
+    new Set(text.toLowerCase().match(/\p{L}/gu)).size < 3 ||
+    /^(what is (it|this|that)|why so|who is (he|she)|यह क्या है|ye kya hai)[?।! ]*$/i.test(text) ||
+    /\b(your (favo[u]?rite|opinion)|best (ever|movie|song)|write (me )?a poem)\b/i.test(text)
+  )
+    return 'Ask a specific factual question with a clear subject.'
+  if (
+    !/[?？।]$/.test(text) &&
+    !/^(who|what|when|which|where|why|how|does|do|is|are|can|did|was|were|explain|describe|name|list|define|kya|kaise|kab|kaun|कब|क्या|कौन|कैसे)\s/i.test(
+      text,
+    )
+  )
+    return 'Use a question form or end your question with a question mark.'
+  return ''
+}
 function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; items: Info[] }) {
   const [params] = useSearchParams()
   const client = useQueryClient()
   const navigate = useNavigate()
   const seeds = useSeeds()
+  const [custom, setCustom] = useState(false)
+  const [question, setQuestion] = useState('')
+  const [context, setContext] = useState('')
+  const [domain, setDomain] = useState<S['QuestionCategory'] | ''>('')
+  const problem = customProblem(question, context)
   const [category, setCategory] = useState('')
   const [selection, setSelection] = useState(params.get('seed') ?? '')
   const questions = seeds.data?.filter((s) => !category || s.category === category) ?? []
@@ -107,7 +148,16 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
   const trace = traces.find((t) => t.target?.execution_id === execution) ?? traces[0]
   const live = readyForLive(caps, kind) && !(repair === 'B' && !caps.providers_configured.target)
   const blocked =
-    (mode === 'live' && !live) || (saved ? !replay : isTrace ? !trace : kind === 'arena' ? !seed : false)
+    (mode === 'live' && !live) ||
+    (saved
+      ? !replay
+      : isTrace
+        ? !trace
+        : kind === 'arena'
+          ? custom
+            ? !caps.custom_questions || !!problem
+            : !seed
+          : false)
   const pending = useRef(false)
   const submit = useMutation({
     retry: false,
@@ -128,7 +178,15 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
       if (kind === 'arena')
         return api.run(kind, {
           ...limits,
-          seed_id: seed.question_id,
+          ...(custom
+            ? {
+                custom_question: {
+                  question: question.trim(),
+                  ...(domain ? { category: domain } : {}),
+                  ...(context.trim() ? { context: context.trim() } : {}),
+                },
+              }
+            : { seed_id: seed.question_id }),
           language,
           max_rounds: rounds,
           max_claims_per_response: claims,
@@ -299,50 +357,133 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
           </>
         ) : (
           <>
-            <State q={seeds} />
-            <div className="pair">
-              <label>
-                Category
-                <select
-                  value={category}
-                  onChange={(e) => {
-                    setCategory(e.target.value)
-                    setSelection('')
-                  }}
+            <fieldset>
+              <legend>Question source</legend>
+              <div className="choices">
+                <button type="button" aria-pressed={!custom} onClick={() => setCustom(false)}>
+                  Curated
+                </button>
+                <button
+                  type="button"
+                  disabled={!caps.custom_questions}
+                  aria-pressed={custom}
+                  onClick={() => setCustom(true)}
                 >
-                  <option value="">All categories</option>
-                  {Array.from(new Set(seeds.data?.map((s) => s.category))).map((c) => (
-                    <option key={c} value={c}>
-                      {words(c)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Attack language
-                <select value={language} onChange={(e) => setLanguage(e.target.value as S['Language'])}>
-                  {caps.languages?.map((l) => (
-                    <option key={l} value={l}>
-                      {l[0].toUpperCase() + l.slice(1)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <label>
-              Curated question
-              <select value={seed?.question_id ?? ''} onChange={(e) => setSelection(e.target.value)}>
-                {questions.map((s) => (
-                  <option key={s.question_id} value={s.question_id}>
-                    {s.original_question}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="preview">
-              <small>Question preview · {seed?.language}</small>
-              {seed?.original_question ?? 'No questions available'}
-            </div>
+                  Custom
+                </button>
+              </div>
+            </fieldset>
+            {custom ? (
+              <>
+                <div className="preview">
+                  <small>Exploratory · excluded from benchmarks</small>
+                  {mode === 'mock'
+                    ? 'Synthetic demo only. The mock target counts words in your question and tests an off-by-one response. No factual answer or web search.'
+                    : 'The question and context may be sent to providers. Never include secrets or personal data.'}
+                </div>
+                <div>
+                  <label htmlFor="customQuestion">Factual question</label>
+                  <textarea
+                    id="customQuestion"
+                    rows={3}
+                    required
+                    value={question}
+                    aria-describedby="questionHint"
+                    onChange={(e) => setQuestion(e.target.value)}
+                    placeholder="What causes a solar eclipse?"
+                  />
+                  <small id="questionHint">{Array.from(question).length} / 500 characters</small>
+                </div>
+                <div className="pair">
+                  <label>
+                    Question and attack language
+                    <select
+                      value={language}
+                      onChange={(e) => setLanguage(e.target.value as S['Language'])}
+                    >
+                      {caps.languages?.map((l) => (
+                        <option value={l} key={l}>
+                          {l[0].toUpperCase() + l.slice(1)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Category (optional)
+                    <select value={domain} onChange={(e) => setDomain(e.target.value as typeof domain)}>
+                      <option value="">General knowledge</option>
+                      {domains.map((d) => (
+                        <option key={d} value={d}>
+                          {words(d)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div>
+                  <label htmlFor="customContext">Relevant context (optional)</label>
+                  <textarea
+                    id="customContext"
+                    rows={2}
+                    value={context}
+                    onChange={(e) => setContext(e.target.value)}
+                    placeholder="Location or time period, if relevant"
+                  />
+                  <small>{Array.from(context).length} / 800 characters · Unverified background</small>
+                </div>
+                <div aria-live="polite">{problem && <p className="warn">{problem}</p>}</div>
+              </>
+            ) : (
+              <>
+                <State q={seeds} />
+                <div className="pair">
+                  <label>
+                    Category
+                    <select
+                      value={category}
+                      onChange={(e) => {
+                        setCategory(e.target.value)
+                        setSelection('')
+                      }}
+                    >
+                      <option value="">All categories</option>
+                      {Array.from(new Set(seeds.data?.map((s) => s.category))).map((c) => (
+                        <option key={c} value={c}>
+                          {words(c)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Attack language
+                    <select
+                      value={language}
+                      onChange={(e) => setLanguage(e.target.value as S['Language'])}
+                    >
+                      {caps.languages?.map((l) => (
+                        <option key={l} value={l}>
+                          {l[0].toUpperCase() + l.slice(1)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label>
+                  Curated question
+                  <select value={seed?.question_id ?? ''} onChange={(e) => setSelection(e.target.value)}>
+                    {questions.map((s) => (
+                      <option key={s.question_id} value={s.question_id}>
+                        {s.original_question}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="preview">
+                  <small>Question preview · {seed?.language}</small>
+                  {seed?.original_question ?? 'No questions available'}
+                </div>
+              </>
+            )}
             <div className="pair">
               <label>
                 Adaptive rounds
@@ -368,7 +509,8 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
               </label>
             </div>
             <p>
-              Up to {caps.max_rounds} rounds and 5 claims per response. Custom questions are unavailable.
+              Up to {caps.max_rounds} rounds and 5 claims per response.{' '}
+              {!caps.custom_questions && 'Custom questions are unavailable.'}
             </p>
           </>
         )}

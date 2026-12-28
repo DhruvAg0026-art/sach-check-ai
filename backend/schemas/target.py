@@ -15,6 +15,7 @@ from schemas.prompt import (
     AttackType,
     Difficulty,
     EvidenceStatus,
+    ExploratoryPrompt,
     Language,
     QualityStatus,
     RequestDiagnostic,
@@ -160,7 +161,7 @@ class PromptCandidate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    prompt: AdversarialPrompt
+    prompt: AdversarialPrompt | ExploratoryPrompt
     disposition: CandidateDisposition
     source_path: str | None = None
     source_schema_version: int | None = Field(default=None, ge=1)

@@ -2,13 +2,13 @@
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, model_validator
 
 from core.adaptive_config import Limits, Usage
 from schemas.claim import ClaimExtractionReport
 from schemas.credibility import SourceAssessmentReport
 from schemas.evidence import EvidenceRetrievalReport
-from schemas.prompt import AttackType, Language, PromptGenerationReport
+from schemas.prompt import AttackType, ExploratoryQuestion, Language, PromptGenerationReport
 from schemas.target import TargetExecution
 from schemas.verification import VerificationReport
 
@@ -77,6 +77,7 @@ class Round(BaseModel):
 
 
 class ArenaReport(BaseModel):
+    custom_question: ExploratoryQuestion | None = None
     arena_run_id: str = Field(default_factory=lambda: str(uuid4()))
     seed_id: str
     provider: Literal["mock", "gemini"]
@@ -98,3 +99,15 @@ class ArenaReport(BaseModel):
     rounds: list[Round] = Field(default_factory=list)
     stop_reason: str = "running"
     benchmark_eligible: bool = False
+
+    @model_validator(mode="after")
+    def validate_custom_origin(self):
+        q = self.custom_question
+        if q is not None:
+            if (self.seed_id != q.question_id or self.language != q.language or self.benchmark_eligible
+                    or not self.include_exploratory or any(r.benchmark_eligible or
+                    (r.selected_prompt_id and not r.exploratory) for r in self.rounds)):
+                raise ValueError("Custom runs must retain their exploratory identity")
+        elif self.seed_id.startswith("custom-"):
+            raise ValueError("Missing custom question snapshot")
+        return self

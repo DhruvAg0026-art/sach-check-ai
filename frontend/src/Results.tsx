@@ -118,6 +118,23 @@ function Arena({ arena, id }: { arena: S['ArenaReport']; id: string }) {
             </label>
           )}
         </div>
+        {arena.custom_question && (
+          <div className="preview">
+            <small>
+              User question · Exploratory · {arena.custom_question.language} ·{' '}
+              {words(arena.custom_question.category)}
+            </small>
+            {arena.custom_question.question}
+            {arena.custom_question.context && (
+              <p>Unverified context · {arena.custom_question.context}</p>
+            )}
+            <p>
+              {arena.synthetic
+                ? 'Synthetic word-count exercise. This does not answer the factual question.'
+                : 'No trusted answer supplied. Verification requires evidence and review.'}
+            </p>
+          </div>
+        )}
         <Timeline arena={arena} index={index} choose={setIndex} />
         {round && (
           <>

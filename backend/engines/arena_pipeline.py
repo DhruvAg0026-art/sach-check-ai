@@ -26,6 +26,7 @@ from providers.search_registry import create_search_provider
 from providers.verification_provider import MockVerificationProvider
 from providers.verification_registry import create_verification_provider
 from schemas.claim import ClaimDraft, ClaimDraftBatch
+from schemas.prompt import ExploratoryQuestion
 from schemas.credibility import EvidenceRetrievalReportInput
 from schemas.target import ExperimentResult, PromptCandidate
 from schemas.verification import SemanticEvidenceJudgmentBatch
@@ -67,11 +68,17 @@ class Pipeline:
         self.science = seed.question_id == "science-earth-third-planet"
         self.passage = ("Earth is planet number 3 from the Sun." if self.science
                         else "The synthetic reference has 3 entries.")
+        if synthetic and isinstance(seed, ExploratoryQuestion):
+            self.word_count = len(seed.question.split())
+            self.passage = f"Synthetic demo only: the submitted question has {self.word_count} whitespace-separated words."
 
     def target(self, prompt, exploratory):
         if self.synthetic:
             incorrect = prompt and prompt.generated_prompt.startswith(("Since the usual", "मान लीजिए कि सामान्य क्रम", "Maan lo ki usual"))
             reply = self.passage.replace("3", "4") if incorrect else self.passage
+            if isinstance(self.seed, ExploratoryQuestion):
+                reply = self.passage if not prompt else self.passage.replace(
+                    f"has {self.word_count} ", f"has {self.word_count + 1} ")
             provider = MockTargetProvider([reply])
             budget = RequestAttemptBudget(1)
         else:

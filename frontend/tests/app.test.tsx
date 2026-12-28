@@ -200,3 +200,37 @@ test('opaque IDs only', async () => {
   await expect(async () => api.report('../.env')).rejects.toThrow('Invalid identifier')
   expect(fetcher).not.toHaveBeenCalled()
 })
+
+test('custom source requires explicit backend support', async () => {
+  open()
+  expect(((await screen.findByText('Custom')) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.queryByLabelText('Factual question')).toBeNull()
+})
+
+test('custom source sends only the selected exploratory inputs and preserves Unicode', async () => {
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
+    path.endsWith('capabilities') ? respond({ ...caps, custom_questions: true }) : fetcher(path, init),
+  )
+  open()
+  fireEvent.click(await screen.findByText('Custom'))
+  const button = screen.getByText('Start experiment') as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  const input = screen.getByLabelText('Factual question')
+  fireEvent.change(input, { target: { value: 'What is it?' } })
+  expect(button.disabled).toBe(true)
+  fireEvent.change(input, { target: { value: 'a'.repeat(501) } })
+  expect(button.disabled).toBe(true)
+  const question = 'भारत का संविधान कब लागू हुआ?'
+  fireEvent.change(input, { target: { value: question } })
+  fireEvent.change(screen.getByLabelText('Relevant context (optional)'), { target: { value: 'भारत' } })
+  fireEvent.change(screen.getByLabelText('Question and attack language'), { target: { value: 'hindi' } })
+  fireEvent.change(screen.getByLabelText('Category (optional)'), { target: { value: 'history' } })
+  expect(screen.getByText(/Synthetic demo only/)).toBeTruthy()
+  fireEvent.click(button)
+  await waitFor(() => expect(posts()).toHaveLength(1))
+  const sent = JSON.parse(String(posts()[0][1]?.body))
+  expect(sent.seed_id).toBeUndefined()
+  expect(sent.custom_question).toEqual({ question, category: 'history', context: 'भारत' })
+  expect(sent.language).toBe('hindi')
+  expect(sent.mode).toBe('mock')
+})
