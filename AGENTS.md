@@ -1,5 +1,7 @@
 # Sach-Check AI Arena
 
+- Module 13 custom questions are untrusted, exploratory and excluded from strict benchmarks. Preserve the stored input, verbatim objective and separate language metadata. Never invent a gold answer or evidence. Run offline checks and browser smoke before requesting approval for a specific live question, models, time and attempt limits. Stop on provider failure. Repair needs suitable evidence and separate approval.
+
 - Work on a feature branch. Inspect Git status first, preserve local edits and existing behavior, and avoid switching branches, staging, committing, pushing or merging without authorization.
 - In `backend`, CLI runners connect engines, provider adapters, Pydantic schemas and core settings. The pipeline runs from attacker prompts through target responses, atomic claims, retrieval, source assessment and verification. Preserve provenance, model identity, review gates and attempt budgets across stages.
 - From the root in PowerShell run `Set-Location backend`, then use `.\venv\Scripts\python.exe` with a runner such as `run_verification.py --help`. Validate with the same interpreter using `-m pytest -q`, `-m compileall -q .` and `-m pip check`. Run `git --no-pager diff --check` too.

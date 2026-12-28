@@ -99,7 +99,8 @@ class Arena:
         if report.require_quality_pass and prompt.quality_validation.status != "passed":
             raise StopArena("no_eligible_candidate")
         item.selected_prompt_id = prompt.prompt_id
-        item.exploratory = exploratory or report.synthetic or report.candidate_only or bool(report.inputs)
+        item.exploratory = (report.custom_question is not None or exploratory or report.synthetic
+                            or report.candidate_only or bool(report.inputs))
         seen.update(prompt_key(p.generated_prompt) for p in prompts)
         self.persist()
         if report.candidate_only:

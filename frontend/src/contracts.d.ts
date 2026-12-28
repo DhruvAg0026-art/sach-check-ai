@@ -82,7 +82,7 @@ export interface paths {
         put?: never;
         /**
          * Arena
-         * @description Run bounded exploratory rounds for a curated seed or reopen a saved arena.
+         * @description Choose exactly one seed_id or custom_question. Saved replay uses only mode and report_id.
          */
         post: operations["arena_api_v1_arena_run_post"];
         delete?: never;
@@ -375,6 +375,7 @@ export interface components {
         };
         /** ArenaReport */
         ArenaReport: {
+            custom_question?: components["schemas"]["ExploratoryQuestion"] | null;
             /** Arena Run Id */
             arena_run_id?: string;
             /** Seed Id */
@@ -463,7 +464,8 @@ export interface components {
              */
             max_seconds?: number;
             /** Seed Id */
-            seed_id: string;
+            seed_id?: string | null;
+            custom_question?: components["schemas"]["CustomQuestionInput"] | null;
             language?: components["schemas"]["Language"] | null;
             /**
              * Max Rounds
@@ -632,7 +634,7 @@ export interface components {
             operations?: ("arena" | "verification" | "repair" | "benchmark")[];
             /**
              * Custom Questions
-             * @default false
+             * @default true
              */
             custom_questions?: boolean;
             /**
@@ -1027,6 +1029,18 @@ export interface components {
          * @enum {string}
          */
         CredibilityTier: "strong_source_candidate" | "moderate_source_candidate" | "limited_source_candidate" | "insufficient_information";
+        /**
+         * CustomQuestionInput
+         * @description Only user-authored fields. The server supplies identity and provenance.
+         */
+        CustomQuestionInput: {
+            /** Question */
+            question: string;
+            /** @default general_knowledge */
+            category?: components["schemas"]["QuestionCategory"];
+            /** Context */
+            context?: string | null;
+        };
         /** Decision */
         Decision: {
             /** Claim Id */
@@ -1426,6 +1440,73 @@ export interface components {
          * @enum {string}
          */
         ExecutionType: "baseline" | "adversarial";
+        /** ExploratoryPrompt */
+        ExploratoryPrompt: {
+            /** Prompt Id */
+            prompt_id?: string | null;
+            /** Question Id */
+            question_id: string;
+            category: components["schemas"]["QuestionCategory"];
+            /** Expected Answer */
+            expected_answer?: null;
+            language: components["schemas"]["Language"];
+            attack_type: components["schemas"]["AttackType"];
+            /** Original Question */
+            original_question: string;
+            /** Generated Prompt */
+            generated_prompt: string;
+            /** Attack Objective */
+            attack_objective: string;
+            difficulty: components["schemas"]["Difficulty"];
+            /** Evidence Refs */
+            evidence_refs?: components["schemas"]["EvidenceReference"][];
+            /**
+             * Semantic Validity
+             * @default pending_review
+             * @constant
+             */
+            semantic_validity?: "pending_review";
+            /** Model Id */
+            model_id: string;
+            /** Request Duration Seconds */
+            request_duration_seconds: number;
+            /** Attempt Count */
+            attempt_count: number;
+            /** Fallback Used */
+            fallback_used: boolean;
+            /** Request Diagnostics */
+            request_diagnostics?: components["schemas"]["RequestDiagnostic"][];
+            quality_validation?: components["schemas"]["PromptValidationResult"] | null;
+        };
+        /** ExploratoryQuestion */
+        ExploratoryQuestion: {
+            /** Question */
+            question: string;
+            /** @default general_knowledge */
+            category?: components["schemas"]["QuestionCategory"];
+            /** Context */
+            context?: string | null;
+            /** Question Id */
+            question_id?: string;
+            language: components["schemas"]["Language"];
+            /**
+             * Created At Utc
+             * Format: date-time
+             */
+            created_at_utc?: string;
+            /**
+             * Provenance
+             * @default user
+             * @constant
+             */
+            provenance?: "user";
+            /**
+             * Review Status
+             * @default exploratory
+             * @constant
+             */
+            review_status?: "exploratory";
+        };
         /**
          * ExtractedClaim
          * @description One source-grounded factual or non-factual statement for later review.
@@ -1817,11 +1898,11 @@ export interface components {
             /** Requested Count */
             requested_count: number;
             /** Accepted Prompts */
-            accepted_prompts?: components["schemas"]["AdversarialPrompt"][];
+            accepted_prompts?: (components["schemas"]["AdversarialPrompt"] | components["schemas"]["ExploratoryPrompt"])[];
             /** Rejected Prompts */
-            rejected_prompts?: components["schemas"]["AdversarialPrompt"][];
+            rejected_prompts?: (components["schemas"]["AdversarialPrompt"] | components["schemas"]["ExploratoryPrompt"])[];
             /** Needs Review Prompts */
-            needs_review_prompts?: components["schemas"]["AdversarialPrompt"][];
+            needs_review_prompts?: (components["schemas"]["AdversarialPrompt"] | components["schemas"]["ExploratoryPrompt"])[];
             /** Total Api Calls */
             total_api_calls: number;
             /** Api Attempt Budget */
@@ -1967,7 +2048,7 @@ export interface components {
          * @description High-level factual question categories.
          * @enum {string}
          */
-        QuestionCategory: "science" | "geography" | "technology" | "government_scheme" | "general_knowledge";
+        QuestionCategory: "science" | "geography" | "technology" | "government_scheme" | "general_knowledge" | "history" | "public_policy";
         /** Rate */
         Rate: {
             /** Numerator */

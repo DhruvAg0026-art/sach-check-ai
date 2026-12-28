@@ -93,7 +93,7 @@ def create_app(config=None, root=ROOT):
 
     @router.post("/arena/run", status_code=202)
     def arena(body: ArenaRun | Replay) -> Job:
-        """Run bounded exploratory rounds for a curated seed or reopen a saved arena."""
+        """Choose exactly one seed_id or custom_question. Saved replay uses only mode and report_id."""
         return ops.submit("arena", body)
 
     @router.post("/verification/run", status_code=202)

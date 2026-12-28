@@ -1043,3 +1043,15 @@ mark {
     content-visibility: visible;
   }
 }
+textarea {
+  display: block;
+  resize: vertical;
+  margin: 7px 0;
+  width: 100%;
+  min-height: 76px;
+  color: var(--ink);
+  background: var(--base);
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

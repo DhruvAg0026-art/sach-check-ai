@@ -267,6 +267,9 @@ def evaluate(dataset, arenas=(), repairs=(), max_cases=None):
     unmatched = []
     for a in arenas:
         for item in a.rounds or [None]:
+            if a.custom_question is not None:
+                unmatched.append(f"{a.arena_run_id}/{item.number if item else 'baseline'}")
+                continue
             possible = [c for c in cases.values() if c.seed_id == a.seed_id and c.language == a.language
                         and (not item or c.strategy == item.strategy.attack_type)]
             if len(possible) > 1 and item and item.trace.target:

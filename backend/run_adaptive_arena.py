@@ -55,7 +55,7 @@ def main(argv=None):
                                  include_exploratory=args.include_exploratory, semantic=args.semantic,
                                  require_quality_pass=args.require_quality_pass,
                                  candidate_only=provider == "gemini" and not args.full_pipeline)
-        seed = next(s for s in load_seed_questions() if s.question_id == report.seed_id)
+        seed = report.custom_question or next(s for s in load_seed_questions() if s.question_id == report.seed_id)
         output = args.output or ROOT / "generated_arena" / f"{report.arena_run_id}-{len(report.rounds)}.json"
         if output.exists() or output.suffix.lower() != ".json":
             parser.error("Use a new JSON output path. Inputs and existing reports are preserved.")

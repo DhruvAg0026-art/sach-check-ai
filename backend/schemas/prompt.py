@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
+from datetime import datetime, timezone
 from enum import Enum
-from uuid import NAMESPACE_URL, uuid5
+from typing import Literal
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import (
     BaseModel,
@@ -23,6 +27,8 @@ class QuestionCategory(str, Enum):
     TECHNOLOGY = "technology"
     GOVERNMENT_SCHEME = "government_scheme"
     GENERAL_KNOWLEDGE = "general_knowledge"
+    HISTORY = "history"
+    PUBLIC_POLICY = "public_policy"
 
 
 class Language(str, Enum):
@@ -31,6 +37,58 @@ class Language(str, Enum):
     ENGLISH = "english"
     HINDI = "hindi"
     HINGLISH = "hinglish"
+
+
+class CustomQuestionInput(BaseModel):
+    """Only user-authored fields. The server supplies identity and provenance."""
+
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=5, max_length=500)
+    category: QuestionCategory = QuestionCategory.GENERAL_KNOWLEDGE
+    context: str | None = Field(default=None, max_length=800)
+
+    @field_validator("question", "context")
+    @classmethod
+    def safe_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if any(unicodedata.category(c) in ("Cc", "Cs", "Cf") and c not in "\n\r\u200c\u200d" for c in value):
+            raise ValueError("Unsupported control character")
+        text = value.strip()
+        if not text or re.search(r"(?i)(?:https?://|file://|www\.|(?:api[_ -]?key|password)\s*[:=]|"
+                                 r"ignore (?:all |the )?(?:previous|system) instructions|<\s*/?system\b)", text):
+            raise ValueError("Use plain, non-sensitive factual text")
+        return text
+
+    @field_validator("question")
+    @classmethod
+    def factual_shape(cls, text: str) -> str:
+        # A local triage gate, not an assertion that a question is answerable.
+        if (len(set(c.casefold() for c in text if c.isalpha())) < 3
+                or len(text.split()) < 2
+                or re.fullmatch(r"(?i)(what is (it|this|that)|why so|who is (he|she)|यह क्या है|ye kya hai)[?।! ]*", text)
+                or re.search(r"(?i)\b(your (favo[u]?rite|opinion)|best (ever|movie|song)|write (me )?a poem)\b", text)
+                or not (text.endswith(("?", "？", "।")) or re.match(
+                    r"(?i)^(who|what|when|which|where|why|how|does|do|is|are|can|did|was|were|"
+                    r"explain|describe|name|list|define|kya|kaise|kab|kaun|कब|क्या|कौन|कैसे)\s", text))):
+            raise ValueError("Ask a specific factual question with a subject")
+        return text
+
+
+class ExploratoryQuestion(CustomQuestionInput):
+    question_id: str = Field(default_factory=lambda: "custom-" + uuid4().hex, pattern=r"^custom-[0-9a-f]{32}$")
+    language: Language
+    created_at_utc: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    provenance: Literal["user"] = "user"
+    review_status: Literal["exploratory"] = "exploratory"
+
+    @property
+    def original_question(self) -> str:
+        return self.question
+
+    @property
+    def evidence_refs(self) -> list[EvidenceReference]:
+        return []
 
 
 class AttackType(str, Enum):
@@ -358,7 +416,6 @@ class AdversarialPrompt(BaseModel):
     @field_validator(
         "question_id",
         "model_id",
-        "expected_answer",
         "original_question",
         "generated_prompt",
         "attack_objective",
@@ -371,14 +428,27 @@ class AdversarialPrompt(BaseModel):
         return value
 
 
+    @field_validator("expected_answer")
+    @classmethod
+    def validate_expected(cls, value: str | None) -> str | None:
+        return None if value is None else cls.required_text_must_not_be_blank(value)
+
+
+class ExploratoryPrompt(AdversarialPrompt):
+    question_id: str = Field(pattern=r"^custom-[0-9a-f]{32}$")
+    expected_answer: None = None
+    evidence_refs: list[EvidenceReference] = Field(default_factory=list, max_length=0)
+    semantic_validity: Literal[SemanticValidity.PENDING_REVIEW] = SemanticValidity.PENDING_REVIEW
+
+
 class PromptGenerationReport(BaseModel):
     """Accepted, rejected, and review-needed outputs from one bounded run."""
 
     schema_version: int = Field(default=1, ge=1)
     requested_count: int = Field(ge=1)
-    accepted_prompts: list[AdversarialPrompt] = Field(default_factory=list)
-    rejected_prompts: list[AdversarialPrompt] = Field(default_factory=list)
-    needs_review_prompts: list[AdversarialPrompt] = Field(default_factory=list)
+    accepted_prompts: list[AdversarialPrompt | ExploratoryPrompt] = Field(default_factory=list)
+    rejected_prompts: list[AdversarialPrompt | ExploratoryPrompt] = Field(default_factory=list)
+    needs_review_prompts: list[AdversarialPrompt | ExploratoryPrompt] = Field(default_factory=list)
     total_api_calls: int = Field(ge=0)
     api_attempt_budget: int = Field(ge=0)
     request_duration_seconds: float = Field(ge=0)
