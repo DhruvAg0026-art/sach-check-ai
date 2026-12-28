@@ -15,6 +15,7 @@ class Limits(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     max_rounds: int = Field(default=1, ge=1, le=100)
     max_candidates_per_round: int = Field(default=1, ge=1, le=20)
+    max_claims_per_response: int | None = Field(default=None, ge=1)
     max_gemini_attempts: NonNegativeInt = 0
     max_search_attempts: NonNegativeInt = 0
     max_seconds: float = Field(default=120, gt=0)

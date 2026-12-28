@@ -27,6 +27,7 @@ dist/
 **/generated_verifications/
 **/generated_arena/
 **/generated_repairs/
+**/generated_benchmarks/
 logs/
 **/logs/
 *.log

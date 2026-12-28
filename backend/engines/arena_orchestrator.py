@@ -81,6 +81,8 @@ class Arena:
         self.ledger.check()
         prompt, exploratory = choose(item.generation, self.seed, item.strategy, report.language,
                                       seen, report.include_exploratory)
+        if report.require_quality_pass and prompt.quality_validation.status != "passed":
+            raise StopArena("no_eligible_candidate")
         item.selected_prompt_id = prompt.prompt_id
         item.exploratory = exploratory or report.synthetic or report.candidate_only or bool(report.inputs)
         seen.update(prompt_key(p.generated_prompt) for p in prompts)
@@ -91,6 +93,10 @@ class Arena:
         pipeline.execute(item.trace, prompt, item.exploratory)
         self.remember(item.trace)
         item.outcome, item.uncertainty = conclude(item, report.baseline, report.synthetic)
+        if report.baseline.omitted_claims or item.trace.omitted_claims:
+            item.benchmark_eligible = False
+            item.outcome = "inconclusive"
+            item.uncertainty = "Incomplete claim coverage."
         rows = item.trace.verification.results if item.trace.verification else []
         signals = feedback(rows)
         if item.outcome == "resistant":
