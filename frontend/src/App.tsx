@@ -36,6 +36,7 @@ function useHealth() {
 export function App() {
   const [theme, setTheme] = useState(localStorage.getItem('theme') === 'light' ? 'light' : 'dark')
   const [menu, setMenu] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar') === 'collapsed')
   const closeButton = useRef<HTMLButtonElement>(null)
   const openButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -55,7 +56,10 @@ export function App() {
   const health = useHealth()
   const client = useQueryClient()
   const { pathname } = useLocation()
-  const current = links.find((l) => l.to === pathname) || links[5]
+  const current = links.find((l) => l.to === pathname || (l.to !== '/' && pathname.startsWith(l.to + '/'))) || links[5]
+  useEffect(() => {
+    localStorage.setItem('sidebar', collapsed ? 'collapsed' : 'expanded')
+  }, [collapsed])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem('theme', theme)
@@ -67,7 +71,7 @@ export function App() {
   const toggle = () => setTheme(theme === 'dark' ? 'light' : 'dark')
   return (
     <div
-      className={'shell ' + (menu ? 'opened' : '')}
+      className={'shell' + (menu ? ' opened' : '') + (collapsed ? ' sidebar-collapsed' : '')}
       onKeyDown={(e) => {
         if (menu && e.key === 'Escape') close()
       }}
@@ -78,7 +82,7 @@ export function App() {
       {menu && (
         <button className="shade" aria-label="Dismiss navigation" onClick={() => setMenu(false)} />
       )}
-      <aside>
+      <aside id="workspace-navigation">
         <div className="brand">
           <svg
             viewBox="0 0 36 40"
@@ -99,12 +103,12 @@ export function App() {
             <X />
           </button>
         </div>
-        <nav>
+        <nav aria-label="Workspace navigation">
           {links.map(({ to, label, Icon }, i) => (
             <div key={to}>
               {i === 0 && <small>Workspace</small>}
               {i === 5 && <small>Manage</small>}
-              <NavLink to={to} aria-label={label} title={label} onClick={() => setMenu(false)}>
+              <NavLink to={to} end={to === '/'} aria-label={label} title={label} onClick={() => setMenu(false)}>
                 <Icon />
                 <span className="nav-label">{label}</span>
               </NavLink>
@@ -124,13 +128,23 @@ export function App() {
             ref={openButton}
             className="mobile"
             aria-expanded={menu}
+            aria-controls="workspace-navigation"
             aria-label="Open navigation"
             onClick={() => setMenu(true)}
           >
             <Menu />
           </button>
-          <PanelLeft className="desktop" />
-          <span className="desktop">Workspace</span>
+          <button
+            type="button"
+            className="icon sidebar-toggle desktop"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            aria-controls="workspace-navigation"
+            onClick={() => setCollapsed((value) => !value)}
+          >
+            <PanelLeft />
+          </button>
+          <span className="desktop breadcrumb">Workspace</span>
           <ChevronRight className="desktop" />
           <strong>{pathname.startsWith('/jobs/') ? 'Job details' : current.label}</strong>
           <div className="grow" />
@@ -213,14 +227,13 @@ function Overview() {
       <section className="hero">
         <Wave />
         <div>
-          <div className="eyebrow">Sach-Check AI Arena</div>
           <h1>Evaluation workspace</h1>
           <p>
             Test model responses against adversarial prompts and inspect the evidence behind each claim.
           </p>
           <div className="hero-actions">
             <Link className="primary" to="/arena">
-              Open AI Arena
+              Open AI Arena <ArrowRight aria-hidden="true" />
             </Link>
             <Link className="hero-report" to="/reports">
               Open reports

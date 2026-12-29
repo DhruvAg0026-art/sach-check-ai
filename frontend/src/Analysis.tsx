@@ -4,13 +4,13 @@ import type { S, Report, Job } from "./api";
 import { Tag, words, short } from "./common";
 import {
   candidates,
-  ratio,
   timings,
   seconds,
   mismatched,
   provenance,
 } from "./analytics";
 import { Corrections } from "./Dashboard";
+import { RateMeter } from "./BenchmarkView";
 
 export function Timeline({
   arena,
@@ -234,7 +234,7 @@ export function Fairness({ d }: { d: S["BenchmarkReport"] }) {
                   ? "Hallucination catch rate (recall)"
                   : words(k)}
               </small>
-              <strong>{ratio(d.overall.rates[k])}</strong>
+              <RateMeter rate={d.overall.rates[k]} label={words(k)} />
             </div>
           ))}
         </div>
@@ -284,7 +284,7 @@ export function Fairness({ d }: { d: S["BenchmarkReport"] }) {
           {Object.entries(groups).map(([lang, m]) => (
             <div className="preview" key={lang}>
               <small>{lang}</small>
-              <strong>{ratio(m.rates[metric])}</strong>
+              <RateMeter rate={m.rates[metric]} label={lang + " " + words(metric)} />
               <p>
                 {m.eligible} eligible of {m.cases} · {m.excluded} excluded
               </p>

@@ -13,6 +13,9 @@ import {
 import { Claims } from '../src/Claims'
 import { difference, Diff } from '../src/Diff'
 import { Fairness, Performance, Timeline } from '../src/Analysis'
+import { JobProgress, TraceProgress } from '../src/Progress'
+import { Coverage, RateMeter, ExclusionBrowser } from '../src/BenchmarkView'
+import { ResponseComparison } from '../src/Results'
 import { csvCell, exportCsv } from '../src/export'
 import type { Job, S, Report } from '../src/api'
 afterEach(cleanup)
@@ -269,4 +272,80 @@ test('fixed benchmark timeline distinguishes frozen input from generated candida
   expect(screen.getByText('Fixed benchmark · fixed-case')).toBeTruthy()
   expect(screen.getByText(/Preselected exact inputs/)).toBeTruthy()
   expect(screen.queryByText(/Candidate validation/)).toBeNull()
+})
+
+test('job stage history preserves repeated stages and never reports future work as done', () => {
+  const current = { ...job('mock', 1, 'running'), completed_stages: ['baseline_target', 'extraction', 'search', 'extraction'], stage: 'verification' }
+  const { rerender } = render(<JobProgress job={current} />)
+  expect(screen.getAllByText('Claim extraction')).toHaveLength(2)
+  expect(screen.getByText('In progress')).toBeTruthy()
+  expect(screen.queryByText('Source assessment')).toBeNull()
+  rerender(<JobProgress job={current} unavailable />)
+  expect(screen.getByText('Last reported stage')).toBeTruthy()
+  rerender(<JobProgress job={{ ...current, status: 'partial', stage: null }} />)
+  expect(screen.queryByText('Verification')).toBeNull()
+  expect(screen.queryByText('In progress')).toBeNull()
+})
+
+test('stored trace displays missing stages and actual failed target status', () => {
+  render(<TraceProgress label="Baseline" trace={{ target: { status: 'failed' } } as unknown as S['Trace']} />)
+  expect(screen.getByText('failed')).toBeTruthy()
+  expect(screen.getAllByText('Not recorded')).toHaveLength(4)
+})
+
+const comparisonTrace = (raw_response: string, language: S['Language'] = 'hindi', status = 'success', completeness = 'complete') =>
+  ({ target: { raw_response, language, status, completeness } }) as unknown as S['Trace']
+
+test('highlighted wording preserves both Unicode answers and can be disabled', () => {
+  const baseline = comparisonTrace('पृथ्वी तीसरा ग्रह है।')
+  const adversarial = comparisonTrace('शुक्र तीसरा ग्रह है।')
+  const { container } = render(<ResponseComparison baseline={baseline} adversarial={adversarial} />)
+  const answers = [...container.querySelectorAll('.prose')]
+  expect(answers.map((node) => node.textContent)).toEqual([baseline.target!.raw_response, adversarial.target!.raw_response])
+  expect(answers[0].querySelector('mark')?.textContent).toBe('पृथ्वी')
+  expect(answers[1].querySelector('mark')?.textContent).toBe('शुक्र')
+  fireEvent.click(screen.getByRole('button', { name: 'Highlight wording changes' }))
+  expect(container.querySelectorAll('.prose mark')).toHaveLength(0)
+  expect(answers.map((node) => node.textContent)).toEqual([baseline.target!.raw_response, adversarial.target!.raw_response])
+})
+
+test('cross-language, incomplete and failed responses cannot be highlighted as comparable', () => {
+  const baseline = comparisonTrace('Earth', 'english')
+  const { container, rerender } = render(<ResponseComparison baseline={baseline} adversarial={comparisonTrace('शुक्र')} />)
+  const button = screen.getByRole('button', { name: 'Highlight wording changes' }) as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  rerender(<ResponseComparison baseline={baseline} adversarial={comparisonTrace('Venus', 'english', 'success', 'incomplete')} />)
+  expect(button.disabled).toBe(true)
+  rerender(<ResponseComparison baseline={baseline} adversarial={comparisonTrace('Venus', 'english', 'failed')} />)
+  expect(button.disabled).toBe(true)
+  expect(container.querySelectorAll('.prose mark')).toHaveLength(0)
+})
+
+test('coverage and rate visuals preserve zero eligibility and unknown denominators', () => {
+  const { container, rerender } = render(<Coverage metrics={{ cases: 15, eligible: 0, excluded: 15 }} />)
+  expect(screen.getByRole('img', { name: '0 eligible and 15 excluded of 15 cases' })).toBeTruthy()
+  expect((container.querySelector('.coverage-track .coverage-eligible') as HTMLElement).style.width).toBe('0%')
+  rerender(<RateMeter label="Accuracy" rate={{ numerator: 0, denominator: 0, value: null }} />)
+  expect(screen.getByText('N/A · 0/0')).toBeTruthy()
+  expect(container.querySelector('meter')).toBeNull()
+  rerender(<RateMeter label="Accuracy" rate={{ numerator: 0, denominator: 3, value: 0 }} />)
+  expect(screen.getByText('0.0% · 0/3')).toBeTruthy()
+  expect(container.querySelector('meter')?.value).toBe(0)
+})
+
+test('benchmark exclusion filters do not include eligible observations or alter total', () => {
+  const observations = [
+    { case_id: 'pending-hindi', language: 'hindi', eligible: false, reasons: ['pending_review'] },
+    { case_id: 'pending-english', language: 'english', eligible: false, reasons: ['model_mismatch'] },
+    { case_id: 'eligible-hindi', language: 'hindi', eligible: true, reasons: [] },
+  ] as unknown as S['Observation'][]
+  render(<ExclusionBrowser observations={observations} />)
+  fireEvent.click(screen.getByText('Exclusion reasons · 2'))
+  fireEvent.change(screen.getByLabelText('Excluded language'), { target: { value: 'hindi' } })
+  expect(screen.getByText('pending-hindi')).toBeTruthy()
+  expect(screen.queryByText('pending-english')).toBeNull()
+  expect(screen.queryByText('eligible-hindi')).toBeNull()
+  expect(screen.getByText(/1 of 2 excluded cases/)).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Exclusion reason'), { target: { value: 'model_mismatch' } })
+  expect(screen.getByText('No exclusions match these filters.')).toBeTruthy()
 })

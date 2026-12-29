@@ -1,7 +1,9 @@
 import { Timeline, Performance, Fairness } from "./Analysis";
 import { Claims } from "./Claims";
-import { Diff } from "./Diff";
+import { Diff, difference } from "./Diff";
+import { TraceProgress } from "./Progress";
 import { percent } from "./analytics";
+import { Coverage, ExclusionBrowser } from "./BenchmarkView";
 import { downloadFile, exportCsv } from "./export";
 export { safeLink } from "./Claims";
 export { percent } from "./analytics";
@@ -180,10 +182,12 @@ function Arena({ arena, id }: { arena: S["ArenaReport"]; id: string }) {
           </div>
         )}
       </section>
-      <div className="pair responses">
-        <Response title="Baseline" trace={arena.baseline} />
-        <Response key={index} title="Adversarial" trace={round?.trace} />
-      </div>
+      <ResponseComparison
+        key={index}
+        baseline={arena.baseline}
+        adversarial={round?.trace}
+        crossLanguage={round?.language_relationship === "cross_language"}
+      />
       <div className="line">
         <Link
           className="link"
@@ -213,20 +217,70 @@ function Arena({ arena, id }: { arena: S["ArenaReport"]; id: string }) {
     </>
   );
 }
+export function ResponseComparison({
+  baseline,
+  adversarial,
+  crossLanguage = false,
+}: {
+  baseline?: S["Trace"] | null;
+  adversarial?: S["Trace"] | null;
+  crossLanguage?: boolean;
+}) {
+  const [highlight, setHighlight] = useState(true);
+  const a = baseline?.target;
+  const b = adversarial?.target;
+  const comparable = !crossLanguage && !!a?.language && a.language === b?.language &&
+    a.status === "success" && b.status === "success" &&
+    a.completeness !== "incomplete" && b.completeness !== "incomplete" &&
+    !!a.raw_response && !!b.raw_response;
+  const before = a?.raw_response;
+  const after = b?.raw_response;
+  const edits = useMemo(
+    () => comparable && before && after ? difference(before, after) : null,
+    [comparable, before, after],
+  );
+  return (
+    <div className="stack comparison">
+      <div className="spread comparison-tools">
+        <h2>Response comparison</h2>
+        <button type="button" aria-pressed={highlight && comparable} disabled={!comparable}
+          onClick={() => setHighlight((value) => !value)}>
+          Highlight wording changes
+        </button>
+      </div>
+      {comparable ? (
+        <p className="comparison-legend">
+          <mark className="diff-old">Baseline-only text</mark>
+          <mark className="diff-new">Adversarial-only text</mark>
+          Wording differences do not establish factual errors.
+        </p>
+      ) : (
+        <p>Word highlighting requires two successful, non-truncated responses in the same language.</p>
+      )}
+      <div className="pair responses">
+        <Response title="Baseline" trace={baseline ?? undefined} edits={highlight ? edits : null} />
+        <Response title="Adversarial" trace={adversarial ?? undefined} edits={highlight ? edits : null} />
+      </div>
+    </div>
+  );
+}
 export function Response({
   title,
   trace,
+  edits,
 }: {
   title: string;
   trace?: S["Trace"];
+  edits?: ReturnType<typeof difference> | null;
 }) {
   const t = trace?.target;
   return (
-    <section className="stack">
+    <section className={"stack response-card " + (title === "Baseline" ? "baseline-card" : "adversarial-card")}>
       <div className="spread">
         <h2>{title}</h2>
         <Tag value={t?.status ?? "unavailable"} />
       </div>
+      <TraceProgress trace={trace} label={title} />
       <div className="preview">
         <small>Question · {words(t?.language)}</small>
         {t?.input_prompt || "No executed prompt"}
@@ -241,7 +295,10 @@ export function Response({
         )}
         {t?.completeness === "unknown" && <p>Response completeness unknown</p>}
         <div className="prose">
-          {t?.raw_response || "No response available"}
+          {edits ? edits.filter((part) => part.kind !== (title === "Baseline" ? "add" : "remove"))
+            .map((part, i) => part.kind === "same" ? part.text :
+              <mark className={title === "Baseline" ? "diff-old" : "diff-new"} key={i}>{part.text}</mark>)
+            : t?.raw_response || "No response available"}
         </div>
       </div>
       {t?.error_category && (
@@ -390,6 +447,7 @@ function Benchmark({ data: d }: { data: S["BenchmarkReport"] }) {
             </section>
           ))}
         </div>
+        <Coverage metrics={m} />
         {!m.eligible && (
           <div className="alert">
             No eligible pairs. Accuracy, attack success and hallucination catch
@@ -444,19 +502,7 @@ function Benchmark({ data: d }: { data: S["BenchmarkReport"] }) {
         {d.limitations.map((s, i) => (
           <p key={i}>{s}</p>
         ))}
-        <details>
-          <summary>Exclusion reasons</summary>
-          {d.observations
-            .filter((o) => !o.eligible)
-            .map((o, i) => (
-              <article key={i}>
-                {o.case_id}
-                <p>
-                  {o.reasons?.map(words).join(" · ") || "No reason provided"}
-                </p>
-              </article>
-            ))}
-        </details>
+        <ExclusionBrowser observations={d.observations} />
       </section>
       <Fairness d={d} />
     </>
