@@ -79,6 +79,30 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 const posts = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')
+test('overview omits redundant workflows while preserving navigation and dashboard', async () => {
+  open('/')
+  await screen.findByText('Backend online')
+  expect(screen.queryByRole('heading', { name: 'Workflows' })).toBeNull()
+  for (const [name, path] of [
+    ['AI Arena', '/arena'],
+    ['Verification', '/verification'],
+    ['Answer repair', '/repair'],
+    ['Benchmark', '/benchmark'],
+    ['History', '/reports'],
+    ['Settings', '/settings'],
+    ['Open AI Arena', '/arena'],
+    ['Open reports', '/reports'],
+  ]) {
+    expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(path)
+  }
+  for (const name of [
+    'Evaluation workspace', 'Session experiments', 'Benchmark snapshot',
+    'Recent jobs', 'Reports', 'Execution modes', 'Seed library',
+  ]) {
+    expect(screen.getByRole('heading', { name })).toBeTruthy()
+  }
+  expect(posts()).toHaveLength(0)
+})
 test('category and multilingual mock request, duplicate disabled', async () => {
   open()
   const button = await screen.findByText('Start experiment')
