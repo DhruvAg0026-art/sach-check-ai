@@ -94,7 +94,7 @@ try {
   }
   await goto('')
   await see('10 questions')
-  await p.getByText('Open AI Arena').click()
+  await p.locator('.hero').getByRole('link', { name: 'Open AI Arena', exact: true }).click()
   await p.getByLabel('Attack language').selectOption('hindi')
   assert.equal(await p.getByLabel('Curated question').locator('option').count(), 10)
   await capture('setup', 1440)
