@@ -6,6 +6,7 @@ import type { Info, Job, S } from './api'
 import { api, useReport } from './api'
 import { experiments, historyRows, ratio, seconds, timings, provenance } from './analytics'
 import { names, ordered, short, State, Tag, RowIcon, words } from './common'
+import { Coverage } from './BenchmarkView'
 
 export function Corrections({ counts }: { counts?: S['RepairCounts'] }) {
   return (
@@ -28,6 +29,7 @@ function Snapshot({ id }: { id: string }) {
   const m = d.overall
   return (
     <>
+      <Coverage metrics={m} />
       <div className="readouts">
         {Object.entries({
           'Eligible pairs': m.eligible + ' / ' + m.cases,
@@ -78,7 +80,7 @@ export function Dashboard({ jobs, items }: { jobs?: Job[]; items?: Info[] }) {
     rows?.every((j) => j[field] != null) ? rows.reduce((s, j) => s + j[field]!, 0) : 'N/A'
   return (
     <>
-      <div className="spread">
+      <div className="session-heading spread">
         <h2>Session experiments</h2>
         <div className="choices">
           {(['mock', 'live'] as const).map((m) => (
@@ -92,7 +94,7 @@ export function Dashboard({ jobs, items }: { jobs?: Job[]; items?: Info[] }) {
         {['Experiments', 'Completed', 'Partial', 'Failed'].map((label, i) => {
           const Icon = [Activity, CheckCircle2, CircleDashed, CircleX][i]
           return (
-            <section key={label}>
+            <section key={label} className={'session-metric metric-' + label.toLowerCase()}>
               <div className="spread">
                 <span>{label}</span>
                 <Icon className={['', 'good', 'warn', 'bad'][i]} />
@@ -105,14 +107,14 @@ export function Dashboard({ jobs, items }: { jobs?: Job[]; items?: Info[] }) {
           )
         })}
       </div>
-      <div className="spread">
+      <div className="session-foot spread">
         <p>
           {mode === 'mock' ? 'Synthetic' : 'Live'} arena jobs · {sum('gemini_attempts')} Gemini attempts
           · {sum('tavily_attempts')} Tavily searches · Replays excluded
         </p>
         {latest ? <TargetTime id={latest} /> : <p>Baseline target latency · N/A</p>}
       </div>
-      <section className="stack">
+      <section className="stack benchmark-snapshot">
         <div className="spread">
           <h2>Benchmark snapshot</h2>
           {id && (

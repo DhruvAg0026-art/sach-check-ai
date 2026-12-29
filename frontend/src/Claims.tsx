@@ -25,13 +25,29 @@ function Source({ a, j, group }: { a: Assessment; j?: Judgment; group?: Group })
   const href = safeLink(url)
   return (
     <article className="source">
-      <div className="line">
+      <div className="source-header">
+        <div>
+          <strong>{e.source_hostname || 'Domain unavailable'}</strong>
+          {href ? (
+            <a className="source-title link" href={href} target="_blank" rel="noopener noreferrer nofollow">
+              {e.source_title || 'Open original source'} <ExternalLink aria-hidden="true" />
+            </a>
+          ) : <small>{e.source_title || 'Source link unavailable'}</small>}
+        </div>
         <Tag value={j?.relationship ?? 'unknown'} />
-        <strong>{e.source_hostname || 'Domain unavailable'}</strong>
-        <Tag value={a.credibility_tier} />
+      </div>
+      <div className="source-facts">
+        <div><small>Credibility tier</small><Tag value={a.credibility_tier} /></div>
+        <div><small>Original page</small><Tag value={e.original_source_verified ? 'verified' : 'not established'} /></div>
+        <div><small>Independence</small><Tag value={group?.status ?? 'unknown'} /></div>
       </div>
       <p>{j?.explanation ?? 'No recorded evidence relationship.'}</p>
-      {c?.cited_passage && <blockquote>{c.cited_passage}</blockquote>}
+      {c?.cited_passage && (
+        <div className="source-quote">
+          <small>Recorded citation</small>
+          <blockquote>{c.cited_passage}</blockquote>
+        </div>
+      )}
       <p>
         Citation · {c?.status === 'redacted' ? 'Offsets withheld after redaction' : words(c?.status)} · Offsets {c?.source_start_offset ?? 'N/A'} –{' '}
         {c?.source_end_offset ?? 'N/A'}
@@ -45,7 +61,6 @@ function Source({ a, j, group }: { a: Assessment; j?: Judgment; group?: Group })
       )}
       <details>
         <summary>Source details · {short(a.evidence_id)}</summary>
-        <h3>{e.source_title || 'Untitled source'}</h3>
         {href ? (
           <a className="link" href={href} target="_blank" rel="noopener noreferrer nofollow">
             {url}

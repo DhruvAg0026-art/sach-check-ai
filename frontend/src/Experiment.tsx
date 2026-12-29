@@ -2,11 +2,12 @@ import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Check, Clock3, FlaskConical, LockKeyhole, Play, Square } from 'lucide-react'
+import { ArrowRight, Clock3, FlaskConical, LockKeyhole, Play, Square } from 'lucide-react'
 import { api, ApiError, terminal, explain, useCaps, useJobs, useReport, useReports, useSeeds } from './api'
 import type { Cap, Mode, Operation, Job, Info, S } from './api'
 import { JobRows, Title, State, names, ordered, Tag, words, short } from './common'
 import { Viewer } from './Results'
+import { JobProgress } from './Progress'
 
 const descriptions = {
   arena: 'Compare a baseline answer with an adaptive adversarial challenge.',
@@ -25,16 +26,15 @@ export function Experiment({ kind }: { kind: Operation }) {
         <section className="arena-intro">
           <div className="arena-intro-icon"><FlaskConical /></div>
           <div className="arena-intro-copy">
-            <div className="eyebrow">Your first run</div>
-            <h2>Mock it. Break it. Inspect it.</h2>
+            <h2>Run an experiment</h2>
             <p>Start offline with a curated question, then follow each stage in the report.</p>
           </div>
           <div className="arena-flow" aria-label="Run stages">
-            <span><b>01</b> Pick a prompt</span>
+            <span>Pick a prompt</span>
             <ArrowRight />
-            <span><b>02</b> Challenge it</span>
+            <span>Challenge it</span>
             <ArrowRight />
-            <span><b>03</b> Inspect evidence</span>
+            <span>Inspect evidence</span>
           </div>
         </section>
       )}
@@ -677,19 +677,10 @@ export function JobPage() {
             </div>
             <div className="line">
               <Clock3 />
-              {job.elapsed_seconds?.toFixed(2)} s · Gemini {job.gemini_attempts} · Tavily{' '}
-              {job.tavily_attempts}
+              {job.elapsed_seconds == null ? 'N/A' : job.elapsed_seconds.toFixed(2) + ' s'} · Gemini {job.gemini_attempts ?? 'N/A'} · Tavily{' '}
+              {job.tavily_attempts ?? 'N/A'}
             </div>
-            {!!job.completed_stages?.length && (
-              <div className="line">
-                {job.completed_stages.map((s, i) => (
-                  <span className="step" key={i}>
-                    <Check />
-                    {words(s)}
-                  </span>
-                ))}
-              </div>
-            )}
+            <JobProgress job={job} unavailable={!!query.error} />
             {job.cancellation_requested && !terminal(job.status) && (
               <p>Cancellation requested. Waiting for the current operation to finish.</p>
             )}
