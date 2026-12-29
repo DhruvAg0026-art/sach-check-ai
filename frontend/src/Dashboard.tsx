@@ -34,6 +34,7 @@ function Snapshot({ id }: { id: string }) {
           'Baseline accuracy': ratio(m.rates.baseline_accuracy),
           'Adversarial accuracy': ratio(m.rates.adversarial_accuracy),
           'Attack success': ratio(m.rates.attack_success),
+          'Hallucination catch rate': ratio(m.rates.recall),
         }).map(([k, v]) => (
           <div key={k}>
             <small>{k}</small>

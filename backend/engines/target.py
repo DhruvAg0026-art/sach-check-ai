@@ -188,13 +188,24 @@ class TargetExecutionEngine:
         if self.output_path is not None:
             write_experiment_atomic(self.experiment, self.output_path)
 
-    def run_baseline(self, seed: SeedQuestion | ExploratoryQuestion) -> TargetExecution:
+    def run_baseline(self, seed: SeedQuestion | ExploratoryQuestion, *, experimental: bool = False) -> TargetExecution:
         execution = self._run_one(
             seed=seed,
             execution_type=ExecutionType.BASELINE,
             input_prompt=seed.original_question,
             language=seed.language,
+            experimental=experimental,
         )
+        self.experiment.complete = True
+        self._publish_update()
+        return execution
+
+    def run_fixed_adversarial(self, seed: SeedQuestion, input_prompt: str, *,
+                              experimental: bool = True) -> TargetExecution:
+        """Execute a frozen dataset input; never invent generator metadata."""
+        execution = self._run_one(seed=seed, execution_type=ExecutionType.ADVERSARIAL,
+                                  input_prompt=input_prompt, language=seed.language,
+                                  experimental=experimental)
         self.experiment.complete = True
         self._publish_update()
         return execution

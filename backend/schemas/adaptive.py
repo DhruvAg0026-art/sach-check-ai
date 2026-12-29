@@ -8,6 +8,7 @@ from core.adaptive_config import Limits, Usage
 from schemas.claim import ClaimExtractionReport
 from schemas.credibility import SourceAssessmentReport
 from schemas.evidence import EvidenceRetrievalReport
+from schemas.fixed_benchmark import FixedCaseSnapshot
 from schemas.prompt import AttackType, ExploratoryQuestion, Language, PromptGenerationReport
 from schemas.target import TargetExecution
 from schemas.verification import VerificationReport
@@ -78,6 +79,7 @@ class Round(BaseModel):
 
 class ArenaReport(BaseModel):
     custom_question: ExploratoryQuestion | None = None
+    fixed_case: FixedCaseSnapshot | None = None
     arena_run_id: str = Field(default_factory=lambda: str(uuid4()))
     seed_id: str
     provider: Literal["mock", "gemini"]
@@ -103,6 +105,33 @@ class ArenaReport(BaseModel):
     @model_validator(mode="after")
     def validate_custom_origin(self):
         q = self.custom_question
+        fixed = self.fixed_case
+        if fixed is not None:
+            case = fixed.case
+            if (q is not None or self.seed_id != case.seed_id or self.language != case.language
+                    or self.candidate_only or self.semantic or self.require_quality_pass
+                    or self.limits.max_rounds != 1 or len(self.rounds) > 1
+                    or self.benchmark_eligible or self.usage.attempts.get("generation", 0)
+                    or self.usage.attempts.get("semantic", 0)):
+                raise ValueError("Fixed cases are one preselected pair, not adaptive generation.")
+            experimental = self.synthetic or not fixed.prompt_reviewed
+            def check_target(trace, expected, role):
+                t = trace.target
+                if t is not None and (
+                    t.input_prompt != expected or t.language != case.language or t.seed_id != case.seed_id
+                    or t.execution_type != role or t.prompt_provenance is not None
+                    or t.adversarial_prompt_id is not None
+                    or (experimental and not t.experimental_candidate)
+                    or t.seed_evidence_statuses != [r.status for r in fixed.seed_references]
+                ):
+                    raise ValueError("Fixed target differs from its frozen case.")
+            check_target(self.baseline, case.question, "baseline")
+            for r in self.rounds:
+                if (r.number != 1 or r.strategy.attack_type != case.strategy or r.generation is not None
+                        or r.selected_prompt_id or r.candidate_prompt_ids or r.benchmark_eligible
+                        or (experimental and not r.exploratory)):
+                    raise ValueError("Fixed round cannot contain generated or promoted candidates.")
+                check_target(r.trace, case.attack, "adversarial")
         if q is not None:
             if (self.seed_id != q.question_id or self.language != q.language or self.benchmark_eligible
                     or not self.include_exploratory or any(r.benchmark_eligible or

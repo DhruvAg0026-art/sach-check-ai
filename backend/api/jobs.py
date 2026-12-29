@@ -108,7 +108,9 @@ class Task:
             error = "timeout"
         except Exception as exc:
             logger.error(
-                "Job failed with exception type: %s",
+                "Job %s failed at stage %s with exception type: %s",
+                self.job.job_id,
+                self.job.stage or "initialization",
                 type(exc).__name__,
             )
             error = "internal_error"

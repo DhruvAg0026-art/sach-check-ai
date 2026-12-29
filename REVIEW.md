@@ -48,3 +48,7 @@ The case ID is the group ID plus a hyphen and the language.
    gates independently. Run the existing saved benchmark and inspect exclusions.
    A reviewed reference alone cannot qualify a pair. One reviewed group
    cannot reach the minimum five matched groups for language gaps.
+
+For all five groups and 15 exact case prompts, see [REVIEW_ALL_CASES.md](REVIEW_ALL_CASES.md).
+The offline inventory CLI in README prepares response-bound review tasks without
+creating independent human labels or approvals.
