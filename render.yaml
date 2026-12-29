@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: sach-check-ai-arena-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: API_ENABLE_LIVE
+        value: "false"
