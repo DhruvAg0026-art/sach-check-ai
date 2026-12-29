@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Check, Clock3, LockKeyhole, Play, Square } from 'lucide-react'
+import { ArrowRight, Check, Clock3, FlaskConical, LockKeyhole, Play, Square } from 'lucide-react'
 import { api, ApiError, terminal, explain, useCaps, useJobs, useReport, useReports, useSeeds } from './api'
 import type { Cap, Mode, Operation, Job, Info, S } from './api'
 import { JobRows, Title, State, names, ordered, Tag, words, short } from './common'
@@ -21,6 +21,23 @@ export function Experiment({ kind }: { kind: Operation }) {
   return (
     <>
       <Title title={names[kind]} sub={descriptions[kind]} />
+      {kind === 'arena' && (
+        <section className="arena-intro">
+          <div className="arena-intro-icon"><FlaskConical /></div>
+          <div className="arena-intro-copy">
+            <div className="eyebrow">Your first run</div>
+            <h2>Mock it. Break it. Inspect it.</h2>
+            <p>Start offline with a curated question, then follow each stage in the report.</p>
+          </div>
+          <div className="arena-flow" aria-label="Run stages">
+            <span><b>01</b> Pick a prompt</span>
+            <ArrowRight />
+            <span><b>02</b> Challenge it</span>
+            <ArrowRight />
+            <span><b>03</b> Inspect evidence</span>
+          </div>
+        </section>
+      )}
       <State q={caps} />
       {caps.data && (
         <div className="cols">
@@ -230,8 +247,8 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
     submit.mutate()
   }
   return (
-    <form onSubmit={start}>
-      <section className="stack">
+    <form className="experiment-form" onSubmit={start}>
+      <section className="stack experiment-setup">
         <h2>Experiment setup</h2>
         <fieldset>
           <legend>Execution mode</legend>
