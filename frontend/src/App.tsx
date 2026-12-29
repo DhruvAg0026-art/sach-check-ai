@@ -15,10 +15,6 @@ import {
   BookOpen,
   ArrowRight,
   PanelLeft,
-  FlaskConical,
-  ShieldCheck,
-  Wrench,
-  BarChart3,
 } from 'lucide-react'
 import { api, useCaps, useSeeds, useJobs, useReports } from './api'
 import { State, Tag, Title, JobRows, ReportRows, ordered, names, icons, words } from './common'
@@ -212,36 +208,6 @@ function Overview() {
     jobs = useJobs(),
     reports = useReports()
   const items = jobs.data ?? []
-  const launchCards = [
-    {
-      to: '/arena',
-      title: 'AI Arena',
-      copy: 'Compare a baseline response with an adversarial challenge.',
-      action: 'Open AI Arena',
-      Icon: FlaskConical,
-    },
-    {
-      to: '/verification',
-      title: 'Verification',
-      copy: 'Check claims against the evidence linked to a run.',
-      action: 'Verify claims',
-      Icon: ShieldCheck,
-    },
-    {
-      to: '/repair',
-      title: 'Answer repair',
-      copy: 'Plan a correction and inspect what changed.',
-      action: 'Review repairs',
-      Icon: Wrench,
-    },
-    {
-      to: '/benchmark',
-      title: 'Benchmark',
-      copy: 'Measure results from stored evaluation reports.',
-      action: 'Open benchmark',
-      Icon: BarChart3,
-    },
-  ]
   return (
     <>
       <section className="hero">
@@ -260,21 +226,6 @@ function Overview() {
               Open reports
             </Link>
           </div>
-        </div>
-      </section>
-      <section className="launchpad">
-        <div className="launchpad-heading">
-          <h2>Workflows</h2>
-        </div>
-        <div className="launch-grid">
-          {launchCards.map(({ to, title, copy, action, Icon }) => (
-            <Link className="launch-card" to={to} key={to}>
-              <span className="launch-icon"><Icon /></span>
-              <strong>{title}</strong>
-              <p>{copy}</p>
-              <span className="launch-go">{action}</span>
-            </Link>
-          ))}
         </div>
       </section>
       <Dashboard jobs={jobs.data} items={reports.data} />
