@@ -94,6 +94,21 @@ try {
   }
   await goto('')
   await see('10 questions')
+  assert.equal(await p.getByRole('heading', { name: 'Workflows', exact: true }).count(), 0)
+  assert.equal(await p.locator('.launchpad').count(), 0)
+  for (const [name, path] of [
+    ['AI Arena', '/arena'],
+    ['Verification', '/verification'],
+    ['Answer repair', '/repair'],
+    ['Benchmark', '/benchmark'],
+  ]) {
+    const link = p.getByRole('navigation').getByRole('link', { name, exact: true })
+    assert.equal(await link.getAttribute('href'), path)
+    assert.ok(await link.isVisible(), name + ' must remain reachable')
+  }
+  for (const name of ['Session experiments', 'Benchmark snapshot', 'Recent jobs', 'Reports', 'Execution modes', 'Seed library'])
+    await p.getByRole('heading', { name, exact: true }).waitFor()
+  console.log('Overview workflows panel removed; existing navigation and dashboard preserved')
   await p.locator('.hero').getByRole('link', { name: 'Open AI Arena', exact: true }).click()
   await p.getByLabel('Attack language').selectOption('hindi')
   assert.equal(await p.getByLabel('Curated question').locator('option').count(), 10)
