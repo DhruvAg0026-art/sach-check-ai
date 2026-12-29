@@ -11,11 +11,14 @@ import {
   Sun,
   Moon,
   ChevronRight,
-  ArrowUpRight,
   Layers,
   BookOpen,
   ArrowRight,
   PanelLeft,
+  FlaskConical,
+  ShieldCheck,
+  Wrench,
+  BarChart3,
 } from 'lucide-react'
 import { api, useCaps, useSeeds, useJobs, useReports } from './api'
 import { State, Tag, Title, JobRows, ReportRows, ordered, names, icons, words } from './common'
@@ -93,7 +96,7 @@ export function App() {
             <path d="M18 2 33 10.5V28L18 37 3 28V10.5Z" />
             <path d="m10 19 6 6 11-12" />
           </svg>
-          <div>
+          <div className="brand-copy">
             Sach-Check<small>AI ARENA</small>
           </div>
           <button className="mobile" ref={closeButton} aria-label="Close menu" onClick={close}>
@@ -105,16 +108,16 @@ export function App() {
             <div key={to}>
               {i === 0 && <small>Workspace</small>}
               {i === 5 && <small>Manage</small>}
-              <NavLink to={to} onClick={() => setMenu(false)}>
+              <NavLink to={to} aria-label={label} title={label} onClick={() => setMenu(false)}>
                 <Icon />
-                {label}
+                <span className="nav-label">{label}</span>
               </NavLink>
             </div>
           ))}
         </nav>
         <div className="sidefoot">
           <Layers />
-          <div>
+          <div className="sidefoot-copy">
             Local workspace<small>FastAPI · v1</small>
           </div>
         </div>
@@ -209,6 +212,36 @@ function Overview() {
     jobs = useJobs(),
     reports = useReports()
   const items = jobs.data ?? []
+  const launchCards = [
+    {
+      to: '/arena',
+      title: 'AI Arena',
+      copy: 'Compare a baseline response with an adversarial challenge.',
+      action: 'Open AI Arena',
+      Icon: FlaskConical,
+    },
+    {
+      to: '/verification',
+      title: 'Verification',
+      copy: 'Check claims against the evidence linked to a run.',
+      action: 'Verify claims',
+      Icon: ShieldCheck,
+    },
+    {
+      to: '/repair',
+      title: 'Answer repair',
+      copy: 'Plan a correction and inspect what changed.',
+      action: 'Review repairs',
+      Icon: Wrench,
+    },
+    {
+      to: '/benchmark',
+      title: 'Benchmark',
+      copy: 'Measure results from stored evaluation reports.',
+      action: 'Open benchmark',
+      Icon: BarChart3,
+    },
+  ]
   return (
     <>
       <section className="hero">
@@ -219,9 +252,29 @@ function Overview() {
           <p>
             Test model responses against adversarial prompts and inspect the evidence behind each claim.
           </p>
-          <Link className="primary" to="/arena">
-            Open AI Arena <ArrowUpRight />
-          </Link>
+          <div className="hero-actions">
+            <Link className="primary" to="/arena">
+              Open AI Arena
+            </Link>
+            <Link className="hero-report" to="/reports">
+              Open reports
+            </Link>
+          </div>
+        </div>
+      </section>
+      <section className="launchpad">
+        <div className="launchpad-heading">
+          <h2>Workflows</h2>
+        </div>
+        <div className="launch-grid">
+          {launchCards.map(({ to, title, copy, action, Icon }) => (
+            <Link className="launch-card" to={to} key={to}>
+              <span className="launch-icon"><Icon /></span>
+              <strong>{title}</strong>
+              <p>{copy}</p>
+              <span className="launch-go">{action}</span>
+            </Link>
+          ))}
         </div>
       </section>
       <Dashboard jobs={jobs.data} items={reports.data} />
