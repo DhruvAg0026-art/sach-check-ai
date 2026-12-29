@@ -38,3 +38,5 @@ frontend/.env*
 logs/
 **/logs/
 *.log
+
+**/generated_submission/

@@ -39,6 +39,8 @@ def save(report, path):
 
 def resume(path, limits):
     report = ArenaReport.model_validate_json(path.read_bytes())
+    if report.fixed_case is not None:
+        raise ValueError("Fixed case snapshots are not adaptive resumes.")
     if report.stop_reason in ("permanent_provider_error", "candidate_only"):
         raise ValueError("Completed smoke or permanent failure cannot be replayed")
     if report.synthetic != (report.provider == "mock"):
@@ -55,6 +57,8 @@ def resume(path, limits):
 class Arena:
     def __init__(self, seed, report: ArenaReport, output: Path, cancelled=lambda: False,
                  *, writer=save, stop_on_provider_error=False):
+        if report.fixed_case is not None:
+            raise ValueError("Use the fixed benchmark runner for a frozen case.")
         if seed.question_id != report.seed_id or report.synthetic != (report.provider == "mock"):
             raise ValueError("Seed or provider mismatch")
         self.seed, self.report, self.output = seed, report, output

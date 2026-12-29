@@ -1320,3 +1320,128 @@ round, one claim per response and a 120-second ceiling. The job took
   adversarial answer or repair occurred. The baseline remains unverified.
   This run establishes neither factual accuracy nor attack success.
   Live mode was scoped to the process and remains disabled by default.
+
+## Submission audit and human review
+
+The offline inventory runner `run_submission_audit.py` inspects saved arena
+snapshots, reports whether both live target/verification chains completed,
+preserves model identity and incomplete responses, and prepares all 15 case
+review tasks. It creates no approvals, human response labels or provider
+requests. Duplicate snapshots are identified by run ID. Only explicitly
+selected `--score-arena` inputs are evaluated with the existing strict
+benchmark engine. Exact fixed-input pairs are identified independently of
+model outcomes; unrelated exploratory paraphrases cannot make a later exact
+pair ambiguous. Multiple exact attempts still require a unique preselected
+run rather than selecting a winner.
+
+```powershell
+Set-Location D:\sach-check-ai\backend
+.\venv\Scripts\python.exe run_submission_audit.py `
+  --arena-dir generated_arena `
+  --output generated_submission/review-01.json
+```
+
+Use a fresh output path; `generated_submission/` is Git-ignored. The
+benchmark's response-level hallucination catch rate is the existing recall
+metric, TP/(TP+FN). With no independently adjudicated erroneous responses
+the denominator is zero and the displayed metric is N/A, not 0% or 100%.
+Attack success is conditional on a correct baseline. Neither represents a
+claim-level accuracy measurement. See [all case review tasks](REVIEW_ALL_CASES.md)
+and [recording script](DEMO_SCRIPT.md). The uploaded archive assessment and
+remaining submission gates are in [SUBMISSION_READINESS.md](SUBMISSION_READINESS.md).
+
+Unexpected worker failures log the job ID, stage and exception class only.
+The user-facing response remains sanitized. Retain the local terminal log
+when diagnosing a future internal error; never include credentials or raw prompts.
+
+### Exact fixed-case capture (no adaptive prompt generation)
+
+The fixed runner closes the reproducibility gap between predetermined benchmark
+inputs and dynamic adversarial paraphrases. It freezes the case (including
+review state, dates, jurisdiction, expected answer and references), excludes
+response labels from the case hash, executes the baseline and attack in the
+same configured target with stateless requests, and uses the existing
+extraction, retrieval, credibility and verification pipeline. No fabricated
+generator model, semantic validation, generation attempt or attack success
+is recorded. Two dataset-only seed IDs are supported without creating verified
+references. The case review and actual verified seed references must exist
+before a strict-eligible capture; pending and synthetic results are excluded.
+
+```powershell
+Set-Location D:\sach-check-ai\backend
+.\venv\Scripts\python.exe run_fixed_benchmark.py --list
+.\venv\Scripts\python.exe run_fixed_benchmark.py `
+  --case-id science-earth-third-planet-hindi `
+  --provider mock `
+  --output generated_arena/fixed-hindi-mock-01.json
+.\venv\Scripts\python.exe run_benchmark.py `
+  --arena-file generated_arena/fixed-hindi-mock-01.json `
+  --output generated_benchmarks/fixed-hindi-mock-01.json
+```
+
+All 15 fixed cases can be captured in mock mode with no external requests.
+Reports open in the existing saved-report browser and identify the frozen
+input as distinct from a generated attack. Every mocked pair remains
+synthetic. Real capture requires the user's explicit choice of one case,
+`--provider gemini --confirm-live` and explicit positive
+`--max-gemini-attempts`, `--max-search-attempts`, `--max-seconds` caps.
+The default is mock, no background retry or adaptive fallback. A pending
+review requires additional explicit `--allow-unreviewed` for exploratory
+live capture; it cannot later be promoted by changing the dataset. This
+does not authorize any live request merely by documenting the CLI.
+
+After actual independent source review and complete live capture, prepare
+a **private** response worksheet (contains exact raw responses):
+
+```powershell
+.\venv\Scripts\python.exe run_benchmark_adjudication.py `
+  --arena-file generated_arena/<actual-reviewed-fixed-report>.json `
+  --output generated_submission/adjudication-01.json
+```
+
+Replace the report placeholder with the actual file name. A real independent
+human must fill the reviewer, review date, review declaration, both outcomes
+and both rationales. Review the entire response with the primary reference;
+do not edit the stored prompts, raw answers, hashes or execution IDs. The
+importer validates those against the original report and writes a separate
+dataset copy; it never assigns a case approval, overwrites an existing label
+or changes the source report.
+
+```powershell
+.\venv\Scripts\python.exe run_benchmark_adjudication.py `
+  --arena-file generated_arena/<actual-reviewed-fixed-report>.json `
+  --decisions generated_submission/adjudication-01.json `
+  --output generated_submission/reviewed-dataset-01.json
+
+.\venv\Scripts\python.exe run_benchmark.py `
+  --dataset generated_submission/reviewed-dataset-01.json `
+  --arena-file generated_arena/<actual-reviewed-fixed-report>.json `
+  --output generated_benchmarks/reviewed-fixed-01.json
+```
+
+A label records human correctness independently of the verifier prediction.
+It is not an extraction or source approval. The strict benchmark still
+requires complete grounded and reviewed claim/evidence chains, consistent
+actual model identity, and non-exploratory verification. The current automatic
+pipeline produces pending claim reviews and snippet-based evidence; reviewed
+original-page content and reviewer-approved claim/evidence records must be
+collected separately. An exact paired capture closes the input-selection gap,
+not all downstream evidence gates.
+
+### Offline pull-request validation
+
+The optional GitHub Actions workflow `.github/workflows/offline-validation.yml`
+runs on Windows for pull requests to main or manual dispatch. It uses Python
+3.12, Node 24 and the pinned requirements/lockfile. It prevents tracked private
+environment/dependency/report paths, installs clean dependencies, and runs the
+backend test suite, compilation, dependency check, frontend typecheck, ESLint,
+Vitest, production build and Chrome smoke with live mode disabled and provider
+credentials empty. Do not pass provider secrets to this workflow. Remote CI
+has not yet been executed in this handoff.
+
+The updated archive rerun passed 426 backend tests with external network
+blocked, plus 40 original frontend test bodies using a compatibility harness
+(JSDOM and Vitest assertions/spies). The native Vitest/build/browser run
+requires the actual Windows or CI environment; no claim of a successful native
+run is made. A fresh fixed Hindi mock case and saved benchmark produced 0/15
+strict eligible pairs and zero external attempts.

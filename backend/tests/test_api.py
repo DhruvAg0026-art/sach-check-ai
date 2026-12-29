@@ -215,12 +215,14 @@ def test_partial_provider_failure(client, monkeypatch, code, payload):
     assert data["rounds"][0]["outcome"] == "execution_failed"
 
 
-def test_sanitized_failure(client, monkeypatch):
+def test_sanitized_failure(client, monkeypatch, caplog):
     def fail(*args):
         raise RuntimeError("private failure detail")
     monkeypatch.setattr(Pipeline, "target", fail)
     job = poll(client, submit(client))
     assert job["error"] == "internal_error" and "private" not in str(job)
+    assert job["job_id"] in caplog.text and "stage baseline_target" in caplog.text
+    assert "RuntimeError" in caplog.text and "private failure detail" not in caplog.text
 
 
 def test_time_limit_preserves_checkpoint(client, monkeypatch):

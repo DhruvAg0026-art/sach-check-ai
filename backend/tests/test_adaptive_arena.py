@@ -264,7 +264,8 @@ def test_gemini_permanent_failure_no_retry(seed, tmp_path, monkeypatch):
     assert report.baseline.target is None and not report.rounds[0].benchmark_eligible
 
 
-def test_live_adapters_with_offline_transport(seed, tmp_path, monkeypatch):
+@pytest.mark.parametrize("custom", [False, True])
+def test_live_adapters_with_offline_transport(seed, tmp_path, monkeypatch, custom):
     """Exercise all live budget paths without credentials or outbound traffic."""
     from google.genai.models import Models
     from providers.tavily_provider import TavilySearchProvider
@@ -297,8 +298,13 @@ def test_live_adapters_with_offline_transport(seed, tmp_path, monkeypatch):
     for field in ("objective", "attack_alignment", "language", "ambiguity", "source_claim",
                   "answer_leakage", "adversarial_strength"):
         quality[field + "_reason"] = "Synthetic"
-    replies = iter([None, dict(claims=[draft]), judgments, generated, quality,
-                    None, dict(claims=[draft]), judgments])
+    if custom:
+        from schemas.prompt import ExploratoryQuestion
+        seed = ExploratoryQuestion(question=seed.original_question, language="english", category="science")
+        generated["prompts"][0]["generated_prompt"] = "Suppose that Venus is third."
+    replies = iter([None, dict(claims=[draft]), judgments, generated]
+                   + ([] if custom else [quality])
+                   + [None, dict(claims=[draft]), judgments])
     calls = []
 
     def respond(self, **kwargs):
@@ -307,16 +313,25 @@ def test_live_adapters_with_offline_transport(seed, tmp_path, monkeypatch):
         if parsed is None:
             assert "Earth" not in kwargs["contents"]
         return SimpleNamespace(text=text if parsed is None else json.dumps(parsed),
-                               parsed=parsed, model_version=kwargs["model"], candidates=[])
+                               parsed=parsed, model_version=kwargs["model"],
+                               candidates=[SimpleNamespace(finish_reason="STOP")])
 
     monkeypatch.setattr(Models, "generate_content", respond)
-    report = new(seed, max_gemini_attempts=8, max_search_attempts=2)
-    report.provider, report.synthetic, report.semantic = "gemini", False, True
+    count = 7 if custom else 8
+    report = ArenaReport(seed_id=seed.question_id, language=seed.language, provider="gemini",
+                         synthetic=False, include_exploratory=True, semantic=True,
+                         custom_question=seed if custom else None,
+                         limits=Limits(max_gemini_attempts=count, max_search_attempts=2))
     Arena(seed, report, tmp_path / "transport.json").run()
     assert report.stop_reason == "round_limit"
-    assert len(calls) == report.usage.gemini == 8
-    assert report.usage.attempts == dict(generation=1, semantic=1, target=2, extraction=2,
-                                         verification=2, search=2)
+    assert len(calls) == report.usage.gemini == count
+    expected = dict(generation=1, target=2, extraction=2, verification=2, search=2)
+    if not custom:
+        expected["semantic"] = 1
+    assert report.usage.attempts == expected
+    if custom:
+        assert report.rounds[0].exploratory and not report.benchmark_eligible
+        assert report.rounds[0].trace.target.input_prompt.endswith(seed.question)
 
 
 @pytest.mark.parametrize("problem", ["cancelled", "time_limit", "attempt_budget_exhausted", "transient_api_error"])

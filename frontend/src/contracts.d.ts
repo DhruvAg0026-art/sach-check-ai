@@ -378,6 +378,7 @@ export interface components {
         /** ArenaReport */
         ArenaReport: {
             custom_question?: components["schemas"]["ExploratoryQuestion"] | null;
+            fixed_case?: components["schemas"]["FixedCaseSnapshot"] | null;
             /** Arena Run Id */
             arena_run_id?: string;
             /** Seed Id */
@@ -668,6 +669,55 @@ export interface components {
                 [key: string]: boolean;
             };
             limits: components["schemas"]["ApiConfig"];
+        };
+        /** Case */
+        Case: {
+            /** Case Id */
+            case_id: string;
+            /** Group */
+            group: string;
+            /** Seed Id */
+            seed_id: string;
+            /** Domain */
+            domain: string;
+            language: components["schemas"]["Language"];
+            /** Question */
+            question: string;
+            /** Attack */
+            attack: string;
+            strategy: components["schemas"]["AttackType"];
+            /** Expected */
+            expected?: string | null;
+            /** Evidence */
+            evidence?: string[];
+            /** Date */
+            date: string | null;
+            /** Policy */
+            policy: string | null;
+            /** Jurisdiction */
+            jurisdiction: string;
+            /**
+             * Review
+             * @default pending
+             * @enum {string}
+             */
+            review?: "pending" | "human_reviewed";
+            /** Reviewer */
+            reviewer?: string | null;
+            /** Labels */
+            labels?: {
+                [key: string]: components["schemas"]["HumanLabel"];
+            };
+            /**
+             * Evidence Standard
+             * @default reviewed_primary
+             */
+            evidence_standard?: string;
+            /**
+             * Evaluation Policy
+             * @default paired-v1
+             */
+            evaluation_policy?: string;
         };
         /** Citation */
         Citation: {
@@ -1619,6 +1669,16 @@ export interface components {
          * @enum {string}
          */
         FactualVerdict: "supported" | "contradicted" | "conflicting" | "unverifiable" | "not_fact_checkable" | "not_verified";
+        /** FixedCaseSnapshot */
+        FixedCaseSnapshot: {
+            /** Dataset Version */
+            dataset_version: string;
+            case: components["schemas"]["Case"];
+            /** Case Sha256 */
+            case_sha256: string;
+            /** Seed References */
+            seed_references: components["schemas"]["EvidenceReference"][];
+        };
         /** Health */
         Health: {
             /**
@@ -1627,6 +1687,23 @@ export interface components {
              * @constant
              */
             status?: "ok";
+        };
+        /** HumanLabel */
+        HumanLabel: {
+            /** Reviewer */
+            reviewer: string;
+            /**
+             * Source
+             * @constant
+             */
+            source: "independent_human";
+            /** Response Sha256 */
+            response_sha256: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "correct" | "incorrect" | "abstained" | "unresolved";
         };
         /**
          * IndependenceStatus

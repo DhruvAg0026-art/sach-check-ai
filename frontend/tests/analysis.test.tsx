@@ -233,6 +233,8 @@ test('language gaps follow analyzer output, including zero', () => {
     repairs: {},
   } as unknown as S['BenchmarkReport']
   render(<Fairness d={d} />)
+  expect(screen.getByText('Hallucination catch rate (recall)')).toBeTruthy()
+  expect(screen.getByText(/Catch rate is response-level recall/)).toBeTruthy()
   expect(screen.getByText(/Insufficient comparable samples/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Language metric'), { target: { value: 'attack_success' } })
   expect(screen.getByText(/0.0 percentage points/)).toBeTruthy()
@@ -253,4 +255,18 @@ test('partial exports preserve explicit review and status', () => {
   const csv = exportCsv(report, job('mock', 1, 'partial'))
   for (const word of ['partial', 'pending_review', 'not_verified', 'Mock · synthetic'])
     expect(csv).toContain(word)
+})
+
+test('fixed benchmark timeline distinguishes frozen input from generated candidates', () => {
+  const data = {
+    fixed_case: {
+      dataset_version: '1.0.0',
+      case: { case_id: 'fixed-case', review: 'pending' },
+    },
+    rounds: [{ number: 1, trace: { target: { status: 'success' } } }],
+  } as unknown as S['ArenaReport']
+  render(<Timeline arena={data} index={0} choose={() => {}} />)
+  expect(screen.getByText('Fixed benchmark · fixed-case')).toBeTruthy()
+  expect(screen.getByText(/Preselected exact inputs/)).toBeTruthy()
+  expect(screen.queryByText(/Candidate validation/)).toBeNull()
 })

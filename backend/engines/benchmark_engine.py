@@ -10,6 +10,7 @@ from engines.metrics import metrics, repair_metrics
 from engines.strategy_selector import compare
 from schemas.benchmark import BenchmarkReport, Observation, UsageSummary
 from schemas.prompt import Language
+from schemas.fixed_benchmark import case_fingerprint
 
 
 def digest(text):
@@ -140,6 +141,21 @@ def assess(trace, case, role, row):
     return correct, any(r.factual_verdict == "contradicted" for r in rows.values())
 
 
+def exact_case_pair(case, arena, item):
+    """Match only frozen inputs and identities, never correctness or output text."""
+    base = arena.baseline.target
+    attack = item.trace.target if item else None
+    return bool(
+        arena.custom_question is None and item and base and attack
+        and arena.seed_id == case.seed_id and arena.language == case.language
+        and item.strategy.attack_type == case.strategy
+        and base.seed_id == attack.seed_id == case.seed_id
+        and base.language == attack.language == case.language
+        and base.execution_type == "baseline" and attack.execution_type == "adversarial"
+        and base.input_prompt == case.question and attack.input_prompt == case.attack
+    )
+
+
 def observe(case, arena=None, item=None):
     row = Observation(case_id=case.case_id, language=case.language, strategy=case.strategy.value,
                       group=case.group, reasons=reasons(case))
@@ -168,7 +184,13 @@ def observe(case, arena=None, item=None):
             else:
                 row.configuration = base.actual_model_id + "|" + base.model_configuration.model_dump_json()
             p = adv.prompt_provenance
-            if (not p or p.semantic_validity != "validated" or p.quality_status != "passed"
+            if arena.fixed_case is not None:
+                fixed = arena.fixed_case
+                if (not fixed.prompt_reviewed or fixed.case_sha256 != case_fingerprint(case)
+                        or not exact_case_pair(case, arena, item) or p is not None
+                        or adv.adversarial_prompt_id is not None or item.generation is not None):
+                    row.reasons.append("unreviewed_or_changed_fixed_case")
+            elif (not p or p.semantic_validity != "validated" or p.quality_status != "passed"
                     or p.attack_type != case.strategy or not item.selected_prompt_id
                     or adv.adversarial_prompt_id != item.selected_prompt_id):
                 row.reasons.append("unreviewed_or_unlinked_prompt")
@@ -266,6 +288,7 @@ def evaluate(dataset, arenas=(), repairs=(), max_cases=None):
         raise ValueError("Duplicate artifact ID. Use only the last checkpoint of a run.")
     cases = {c.case_id: c for c in dataset.cases[:max_cases]}
     by_case = {k: [] for k in cases}
+    exact_by_case = {k: [] for k in cases}
     unmatched = []
     for a in arenas:
         for item in a.rounds or [None]:
@@ -277,11 +300,22 @@ def evaluate(dataset, arenas=(), repairs=(), max_cases=None):
             if len(possible) > 1 and item and item.trace.target:
                 possible = [c for c in possible if c.attack == item.trace.target.input_prompt]
             if len(possible) == 1:
-                by_case[possible[0].case_id].append(observe(possible[0], a, item))
+                case = possible[0]
+                observation = observe(case, a, item)
+                by_case[case.case_id].append(observation)
+                if exact_case_pair(case, a, item):
+                    exact_by_case[case.case_id].append(observation)
             else:
                 unmatched.append(f"{a.arena_run_id}/{item.number if item else 'baseline'}")
     rows = []
     for k, observations in by_case.items():
+        # Exploratory paraphrases must not make a later exact fixed-input pair
+        # ambiguous. Never choose between multiple exact attempts by outcome.
+        exact = exact_by_case[k]
+        if exact:
+            unmatched.extend(f"{o.arena_id}/{o.round_number}:not_exact_case_pair"
+                             for o in observations if o not in exact)
+            observations = exact
         if len(observations) > 1:
             # Do not select a winner after observing responses. Require a unique run.
             missing = observe(cases[k])
