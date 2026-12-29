@@ -166,8 +166,19 @@ try {
   await goto('benchmark')
   await p.getByRole('checkbox').first().check()
   await click('Run Benchmark')
-  await see('No eligible pairs. Accuracy and attack success are undefined.')
+  await see('No eligible pairs. Accuracy, attack success and hallucination catch rate are undefined.')
   await see('N/A')
+  // Check the stored benchmark as well as the rendered empty-denominator message.
+  const benchmarkJob = await p.evaluate(() => fetch('/api/v1' + location.pathname).then((r) => r.json()))
+  assert.equal(benchmarkJob.status, 'completed')
+  const benchmarkReport = await fetch(target + '/api/v1/reports/' + benchmarkJob.report_ids[0])
+    .then((r) => r.json())
+    .then((r) => r.data)
+  assert.equal(benchmarkReport.overall.eligible, 0)
+  for (const rate of ['baseline_accuracy', 'adversarial_accuracy', 'attack_success', 'recall']) {
+    assert.equal(benchmarkReport.overall.rates[rate].denominator, 0)
+    assert.equal(benchmarkReport.overall.rates[rate].value, null, rate + ' must be undefined without eligible pairs')
+  }
   await capture('benchmark', 1440)
   await click('Matched groups')
   await p.getByLabel('Language metric').selectOption('attack_success')
