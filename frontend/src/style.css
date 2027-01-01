@@ -2,41 +2,41 @@
 @source "./";
 :root {
   color-scheme: dark;
-  --base: #090e15;
-  --side: #0c121b;
-  --panel: #111a25;
-  --raised: #172331;
-  --line: #243141;
-  --ink: #edf4fb;
-  --muted: #9baec2;
-  --accent: #55e2ce;
-  --tint: #10312f;
-  --good: #68dfaa;
-  --bad: #ff919b;
-  --warn: #f0c276;
-  --button: #5ce2ce;
+  --base: #0e1114;
+  --side: #14181b;
+  --panel: #191e22;
+  --raised: #23292d;
+  --line: #353e43;
+  --ink: #edf2f1;
+  --muted: #abb7ba;
+  --accent: #68ddc9;
+  --tint: #233a36;
+  --good: #82d9a5;
+  --bad: #ff9d9d;
+  --warn: #f0c480;
+  --button: #68ddc9;
 }
 :root[data-theme='light'] {
   color-scheme: light;
-  --base: #f2f6fa;
+  --base: #f3f5f5;
   --side: #fff;
   --panel: #fff;
-  --raised: #edf3f7;
-  --line: #d6e1ea;
-  --ink: #182737;
-  --muted: #516478;
-  --accent: #006f68;
-  --tint: #dcf6f1;
-  --good: #10704d;
-  --bad: #ac2944;
-  --warn: #8c5304;
+  --raised: #eaf0ef;
+  --line: #d4ddda;
+  --ink: #172422;
+  --muted: #4d5f59;
+  --accent: #006b60;
+  --tint: #ddefe9;
+  --good: #12663f;
+  --bad: #a32b3d;
+  --warn: #805000;
 }
 body {
   margin: 0;
   background: var(--base);
   color: var(--ink);
   font:
-    15px/1.55 'Segoe UI',
+    16px/1.5 'Segoe UI',
     system-ui,
     'Nirmala UI',
     sans-serif;
@@ -51,7 +51,7 @@ svg {
 .lucide {
   width: 18px;
   height: 18px;
-  stroke-width: 1.8;
+  stroke-width: 1.6;
 }
 a,
 button,
@@ -127,13 +127,13 @@ nav small,
 .eyebrow,
 .preview small,
 .stack > div > small {
-  font-size: 11px;
-  letter-spacing: 1.5px;
-  font-weight: 650;
-  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0;
+  font-weight: 550;
+  text-transform: none;
 }
 .brand small {
-  letter-spacing: 3.3px;
+  letter-spacing: 0;
   color: var(--accent);
   margin-top: 4px;
 }
@@ -204,7 +204,7 @@ header > .lucide:nth-of-type(2) {
   flex-shrink: 0;
 }
 .health i {
-  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 10%, transparent);
+
 }
 main {
   max-width: 1400px;
@@ -269,77 +269,48 @@ small {
   gap: 9px;
   font-size: 14px;
 }
+/* Quiet workspace header: actions stay above the analysis content. */
 .hero {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(100deg, #102031, #0c1924 46%, #0d3038);
-  color: #f3f8ff;
-  padding: 32px 36px;
-  border-color: #24434b;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 24px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px;
+  background: var(--panel);
 }
-.hero:before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  opacity: 0.24;
-  background-image: radial-gradient(#72c6be 1px, transparent 1px);
-  background-size: 19px 19px;
-  mask-image: linear-gradient(90deg, transparent 35%, black);
-}
-.wave {
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: 55%;
-  height: 100%;
-  transform-origin: 55% 50%;
-  animation: wave-drift 14s ease-in-out infinite alternate;
-}
-.hero > div {
-  position: relative;
-  max-width: 54%;
-}
-.hero .eyebrow {
-  color: #69e7d5;
-  margin-bottom: 11px;
-  letter-spacing: 2px;
+.hero-copy {
+  flex: 1 1 280px;
 }
 .hero p {
-  color: #b5c8d6;
-  font-size: 15px;
-  max-width: 470px;
-  margin: 10px 0 21px;
+  margin-top: 8px;
+  max-width: 56ch;
 }
 .hero-actions {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 11px;
+  align-items: center;
+  gap: 8px;
 }
-.hero-actions .primary {
+.hero-actions .primary, .hero-report {
   min-height: 44px;
-  box-shadow: 0 5px 16px rgb(30 212 191 / 15%);
-}
-.hero {
-  animation: panel-arrive 420ms ease-out both;
 }
 .hero-report {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 44px;
-  padding: 9px 14px;
-  color: #d3e2e8;
-  background: rgb(255 255 255 / 3%);
-  border: 1px solid #38515d;
-  border-radius: 9px;
+  padding: 10px 16px;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
   font-size: 14px;
   font-weight: 550;
 }
 .hero-report:hover {
-  color: #fff;
-  background: rgb(255 255 255 / 8%);
-  border-color: #6b8b94;
+  color: var(--accent);
+  border-color: var(--accent);
 }
 .arena-intro {
   display: grid;
@@ -347,9 +318,7 @@ small {
   align-items: center;
   gap: 18px;
   padding: 19px 22px;
-  background:
-    radial-gradient(ellipse at 0 100%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 44%),
-    var(--panel);
+  background: var(--panel);
 }
 .arena-intro-icon {
   display: grid;
@@ -400,10 +369,8 @@ small {
   color: var(--line);
 }
 .experiment-setup {
-  gap: 17px;
-  background:
-    radial-gradient(ellipse at 100% 0, color-mix(in srgb, var(--accent) 5%, transparent), transparent 30%),
-    var(--panel);
+  gap: 16px;
+  background: var(--panel);
 }
 .experiment-setup > h2 {
   margin: 0;
@@ -422,15 +389,14 @@ small {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
   background: var(--tint);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent);
+
 }
 .experiment-setup > .preview {
   position: relative;
-  padding: 18px 19px 18px 22px;
+  padding: 16px 20px;
   overflow: hidden;
   border-color: color-mix(in srgb, var(--accent) 24%, var(--line));
-  background:
-    linear-gradient(110deg, color-mix(in srgb, var(--accent) 8%, var(--panel)), var(--panel) 72%);
+  background: var(--base);
 }
 .experiment-setup > .preview:before {
   position: absolute;
@@ -445,7 +411,7 @@ small {
 }
 .experiment-setup > button.primary {
   min-height: 46px;
-  box-shadow: 0 8px 25px color-mix(in srgb, var(--accent) 16%, transparent);
+
 }
 button,
 .primary {
@@ -462,7 +428,7 @@ button,
 }
 button:active:not(:disabled),
 .primary:active {
-  transform: translateY(1px) scale(0.98);
+  transform: translateY(1px);
 }
 button:hover:not(:disabled),
 nav a:hover,
@@ -507,25 +473,8 @@ a.primary:hover {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .metrics section {
-  position: relative;
-  overflow: hidden;
-  padding: 18px 21px;
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--accent) 5%, var(--panel)), var(--panel) 65%);
-  box-shadow: 0 8px 22px rgb(12 24 34 / 4%);
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
-}
-.metrics section:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 11px 25px rgb(12 24 34 / 9%);
-}
-.metrics section:before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  content: '';
-  background: var(--accent);
-  opacity: 0.8;
+  padding: 16px 20px;
+  background: var(--panel);
 }
 .metrics span,
 .mode strong {
@@ -816,12 +765,8 @@ th {
   .metrics section {
     padding: 14px;
   }
-  .hero > div {
-    max-width: 67%;
-  }
-  .wave {
-    width: 41%;
-  }
+
+
   .arena-intro {
     grid-template-columns: auto minmax(220px, 1fr);
   }
@@ -897,20 +842,12 @@ th {
   .hero {
     padding: 23px 19px;
   }
-  .hero > div {
-    max-width: 100%;
-  }
+
   .hero p {
     font-size: 14px;
     max-width: 94%;
   }
-  .wave {
-    top: auto;
-    right: -13%;
-    width: 70%;
-    height: 40%;
-    opacity: 0.6;
-  }
+
   .arena-intro {
     grid-template-columns: auto minmax(0, 1fr);
     gap: 12px;
@@ -973,24 +910,6 @@ th {
     transition-duration: 0.01ms !important;
   }
 }
-@keyframes wave-drift {
-  from {
-    transform: translateX(0) scale(1);
-  }
-  to {
-    transform: translateX(-1.5%) scale(1.025);
-  }
-}
-@keyframes panel-arrive {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1001,10 +920,10 @@ th {
 }
 /* Analysis panels */
 :root {
-  --bar: #97aac3;
+  --bar: #7a898e;
 }
 :root[data-theme='light'] {
-  --bar: #465a79;
+  --bar: #61716c;
 }
 .spread > .choices {
   margin: 0;
@@ -1289,35 +1208,35 @@ textarea {
 
 /* Workspace refresh: compact, data-first layout; preserve both color themes. */
 :root {
-  --sidebar-width: 234px;
-  --panel-radius: 14px;
+  --sidebar-width: 240px;
+  --panel-radius: 12px;
 }
 .shell {
   --nav-width: var(--sidebar-width);
 }
 aside {
   width: var(--nav-width);
-  transition: width 180ms ease;
+
 }
 .frame {
   margin-left: var(--nav-width);
-  transition: margin-left 180ms ease;
+
 }
 .brand {
-  padding: 23px 21px 17px;
+  padding: 24px 20px 16px;
 }
 nav {
   padding: 0 12px 20px;
 }
 nav small {
-  font-size: 10px;
-  letter-spacing: 1px;
-  padding: 17px 13px 7px;
+  font-size: 12px;
+  letter-spacing: 0;
+  padding: 16px 12px 8px;
 }
 nav a {
   position: relative;
-  padding: 11px 13px;
-  margin: 3px 0;
+  padding: 10px 12px;
+  margin: 4px 0;
   border: 1px solid transparent;
 }
 nav a.active {
@@ -1343,51 +1262,34 @@ header {
   color: var(--muted);
 }
 main {
-  padding-top: 23px;
+  padding-top: 24px;
   gap: 16px;
 }
 section, details {
   border-radius: var(--panel-radius);
 }
 .hero {
-  padding: 21px 27px;
-  background: linear-gradient(105deg, #102132, #101e2c 64%, #103039);
+  padding: 24px;
+  background: var(--panel);
 }
 .hero h1 {
   font-size: clamp(25px, 2.3vw, 34px);
 }
 .hero p {
-  margin: 7px 0 15px;
+  margin: 8px 0 0;
   font-size: 14px;
 }
-.hero > div {
-  max-width: 66%;
-}
-.wave {
-  width: 45%;
-  opacity: .67;
-}
+
+
 .hero-actions .primary, .hero-report {
-  min-height: 40px;
+  min-height: 44px;
 }
 .session-heading .choices {
   margin: 0;
 }
 .session-metric {
-  min-height: 102px;
+  min-height: 96px;
   align-self: stretch;
-}
-.metrics .session-metric::before {
-  opacity: .75;
-}
-.metrics .metric-completed::before {
-  background: var(--good);
-}
-.metrics .metric-partial::before {
-  background: var(--warn);
-}
-.metrics .metric-failed::before {
-  background: var(--bad);
 }
 .session-foot {
   gap: 4px 16px;
@@ -1509,7 +1411,7 @@ section, details {
   justify-items: center;
   align-content: start;
   gap: 3px;
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 .trace-progress .recorded > svg {
@@ -1519,8 +1421,8 @@ section, details {
   color: var(--muted);
 }
 .trace-progress small {
-  font-size: 10px;
-  line-height: 1.3;
+  font-size: 11px;
+  line-height: 1.4;
 }
 .comparison-tools {
   gap: 10px;
@@ -1547,13 +1449,13 @@ section, details {
   background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 .response-card {
-  border-top: 3px solid var(--accent);
+  border-top: 2px solid var(--accent);
   min-width: 0;
   padding: 18px;
   gap: 15px;
 }
 .adversarial-card {
-  border-top-color: var(--warn);
+  border-top-color: var(--line);
 }
 .response-card .prose {
   border: 1px solid var(--line);
@@ -1677,15 +1579,10 @@ section, details {
     font-size: 11px;
   }
   .hero {
-    padding: 21px 17px;
+    padding: 20px 16px;
   }
-  .hero > div {
-    max-width: 100%;
-  }
-  .hero .wave {
-    width: 65%;
-    opacity: .30;
-  }
+
+
   .hero-actions {
     gap: 8px;
   }
@@ -1718,7 +1615,7 @@ section, details {
     font-size: 16px;
   }
   .choices button {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 @media (max-width: 360px) {
@@ -1751,4 +1648,46 @@ section, details {
   .stage-events li, .trace-progress li {
     break-inside: avoid;
   }
+}
+
+/* State feedback adapted from React Bits StatusMark; no runtime animation library. */
+.status-mark {
+  flex: none;
+  color: var(--muted);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.status-mark__track { opacity: .28; }
+.status-mark__ring { transform-origin: center; transform: rotate(-90deg); }
+.status-mark[data-state='running'] { color: var(--accent); }
+.status-mark[data-state='running'] .status-mark__ring {
+  stroke-dasharray: .58 .42;
+  animation: status-mark-spin 1.2s linear infinite;
+}
+.status-mark[data-state='recorded'] .status-mark__ring,
+.status-mark[data-state='paused'] .status-mark__ring { opacity: .6; }
+.status-mark[data-state='paused'] { color: var(--warn); }
+@keyframes status-mark-spin {
+  to { transform: rotate(270deg); }
+}
+.loading-state { display: flex; align-items: center; gap: 8px; }
+.session-metric b { font-size: 32px; font-weight: 550; }
+.session-metric .spread { gap: 8px; }
+.source-facts small, .coverage-legend, .session-foot p { font-size: 12px; }
+:where(a, button, select, input, textarea, summary) { scroll-margin-block: 76px 16px; }
+button.icon, button.mobile { min-width: 44px; min-height: 44px; }
+@media (max-width: 760px) {
+  .hero { gap: 16px; }
+  .hero-copy { flex-basis: 100%; }
+  .hero-actions { width: 100%; }
+  .hero-actions a { flex: 1 1 132px; }
+  nav a, .choices button, select, input:not([type='checkbox']), .report button { min-height: 44px; }
+  .trace-progress small { font-size: 12px; }
+  .session-metric b { font-size: 28px; }
+}
+@media (prefers-reduced-motion: reduce), print {
+  .status-mark[data-state='running'] .status-mark__ring { animation: none; }
 }

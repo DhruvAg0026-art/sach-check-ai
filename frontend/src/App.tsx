@@ -37,17 +37,26 @@ export function App() {
   const [theme, setTheme] = useState(localStorage.getItem('theme') === 'light' ? 'light' : 'dark')
   const [menu, setMenu] = useState(false)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar') === 'collapsed')
+  const navigation = useRef<HTMLElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const openButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!menu) return
     closeButton.current?.focus()
     const desktop = window.matchMedia('(min-width:961px)')
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const dismiss = () => {
-      if (desktop.matches) setMenu(false)
+      if (desktop.matches) {
+        setMenu(false)
+        requestAnimationFrame(() => navigation.current?.querySelector<HTMLAnchorElement>('a[aria-current="page"]')?.focus())
+      }
     }
     desktop.addEventListener('change', dismiss)
-    return () => desktop.removeEventListener('change', dismiss)
+    return () => {
+      desktop.removeEventListener('change', dismiss)
+      document.body.style.overflow = previousOverflow
+    }
   }, [menu])
   function close() {
     setMenu(false)
@@ -73,16 +82,31 @@ export function App() {
     <div
       className={'shell' + (menu ? ' opened' : '') + (collapsed ? ' sidebar-collapsed' : '')}
       onKeyDown={(e) => {
-        if (menu && e.key === 'Escape') close()
+        if (!menu) return
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          close()
+        } else if (e.key === 'Tab') {
+          const items = navigation.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]')
+          if (!items?.length) return
+          const first = items[0], last = items[items.length - 1]
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault()
+            last.focus()
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault()
+            first.focus()
+          }
+        }
       }}
     >
-      <a className="skip" href="#content">
+      <a className="skip" href="#content" inert={menu}>
         Skip to content
       </a>
       {menu && (
-        <button className="shade" aria-label="Dismiss navigation" onClick={() => setMenu(false)} />
+        <button className="shade" aria-label="Dismiss navigation" tabIndex={-1} onClick={close} />
       )}
-      <aside id="workspace-navigation">
+      <aside id="workspace-navigation" ref={navigation} role={menu ? "dialog" : undefined} aria-modal={menu || undefined} aria-label={menu ? "Navigation menu" : undefined}>
         <div className="brand">
           <svg
             viewBox="0 0 36 40"
@@ -97,7 +121,7 @@ export function App() {
             <path d="m10 19 6 6 11-12" />
           </svg>
           <div className="brand-copy">
-            Sach-Check<small>AI ARENA</small>
+            Sach-Check<small>AI Arena</small>
           </div>
           <button className="mobile" ref={closeButton} aria-label="Close menu" onClick={close}>
             <X />
@@ -108,7 +132,7 @@ export function App() {
             <div key={to}>
               {i === 0 && <small>Workspace</small>}
               {i === 5 && <small>Manage</small>}
-              <NavLink to={to} end={to === '/'} aria-label={label} title={label} onClick={() => setMenu(false)}>
+              <NavLink to={to} end={to === '/'} aria-label={label} title={label} onClick={() => { if (menu) close() }}>
                 <Icon />
                 <span className="nav-label">{label}</span>
               </NavLink>
@@ -182,40 +206,6 @@ export function App() {
     </div>
   )
 }
-function Wave() {
-  return (
-    <svg className="wave" viewBox="0 0 630 230" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="teal">
-          <stop stopColor="#39ded0" stopOpacity="0" />
-          <stop offset=".37" stopColor="#26bfca" />
-          <stop offset=".74" stopColor="#5cf2d8" />
-          <stop offset="1" stopColor="#39d8ee" stopOpacity=".3" />
-        </linearGradient>
-      </defs>
-      {Array.from({ length: 38 }, (_, i) => (
-        <path
-          key={i}
-          d={`M0 ${110 + i * 2} C 120 ${-50 + i * 4} 195 ${290 - i * 6} 340 ${108 + i * 1.9} S 510 ${-40 + i * 8} 685 ${126 - i * 2.8}`}
-          stroke="url(#teal)"
-          strokeWidth={i % 9 === 0 ? 1.4 : 0.75}
-          opacity={i % 9 === 0 ? 0.94 : 0.54}
-          fill="none"
-        />
-      ))}
-      {Array.from({ length: 45 }, (_, i) => (
-        <circle
-          key={i}
-          cx={110 + ((i * 137) % 520)}
-          cy={15 + ((i * i * 47) % 196)}
-          r={i % 4 === 0 ? 2 : 1}
-          fill="#7bf6df"
-          opacity=".6"
-        />
-      ))}
-    </svg>
-  )
-}
 function Overview() {
   const caps = useCaps(),
     seeds = useSeeds(),
@@ -225,20 +215,17 @@ function Overview() {
   return (
     <>
       <section className="hero">
-        <Wave />
-        <div>
+        <div className="hero-copy">
           <h1>Evaluation workspace</h1>
-          <p>
-            Test model responses against adversarial prompts and inspect the evidence behind each claim.
-          </p>
-          <div className="hero-actions">
-            <Link className="primary" to="/arena">
-              Open AI Arena <ArrowRight aria-hidden="true" />
-            </Link>
-            <Link className="hero-report" to="/reports">
-              Open reports
-            </Link>
-          </div>
+          <p>Challenge model answers and inspect the evidence behind each claim.</p>
+        </div>
+        <div className="hero-actions">
+          <Link className="primary" to="/arena">
+            Open AI Arena <ArrowRight aria-hidden="true" />
+          </Link>
+          <Link className="hero-report" to="/reports">
+            Open reports
+          </Link>
         </div>
       </section>
       <Dashboard jobs={jobs.data} items={reports.data} />

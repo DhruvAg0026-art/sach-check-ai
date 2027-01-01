@@ -40,3 +40,9 @@ logs/
 *.log
 
 **/generated_submission/
+
+# Local pinned development skill installations (not application dependencies)
+.agents/skills/unslop/
+.agents/skills/ui-ux-pro-max/
+.agents/skills/react-bits/
+.agents/skills/.design-skills-*/

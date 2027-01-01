@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Activity, CheckCircle2, CircleDashed, CircleX, ArrowRight } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import type { Info, Job, S } from './api'
 import { api, useReport } from './api'
 import { experiments, historyRows, ratio, seconds, timings, provenance } from './analytics'
@@ -92,12 +92,10 @@ export function Dashboard({ jobs, items }: { jobs?: Job[]; items?: Info[] }) {
       </div>
       <div className="metrics">
         {['Experiments', 'Completed', 'Partial', 'Failed'].map((label, i) => {
-          const Icon = [Activity, CheckCircle2, CircleDashed, CircleX][i]
           return (
             <section key={label} className={'session-metric metric-' + label.toLowerCase()}>
               <div className="spread">
                 <span>{label}</span>
-                <Icon className={['', 'good', 'warn', 'bad'][i]} />
               </div>
               <b>
                 {(i ? rows?.filter((r) => r.status === label.toLowerCase()).length : rows?.length) ??
