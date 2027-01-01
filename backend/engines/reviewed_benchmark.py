@@ -285,7 +285,19 @@ class ClaimDecision(Record):
     claim: ExtractedClaim
     approved: bool = False
     source_scope_confirmed: bool = False
+    non_factual_confirmed: bool = False
+    unresolved_confirmed: bool = False
     rationale: str = ""
+
+
+def claim_kind(claim):
+    """Conservative applicability classification, never a factual verdict."""
+    if claim.assertion_type == "asserted" and claim.fact_checkability == "checkable":
+        return "factual"
+    if (claim.assertion_type in {"hypothetical", "fictional", "opinion"}
+            and claim.fact_checkability == "not_checkable"):
+        return "non_factual"
+    return "unresolved"
 
 
 class ResponseClaims(Record):
@@ -295,6 +307,8 @@ class ResponseClaims(Record):
     extraction_report_id: str
     claims: list[ClaimDecision]
     all_claims_covered: bool = False
+    empty_extraction_confirmed: bool = False
+    empty_extraction_rationale: str = ""
 
 
 class ClaimWorksheet(Record):
@@ -331,16 +345,15 @@ def prepare_claims(arena, arena_hash, dataset, capture, sheet):
                 result.source_provenance.execution_id != t.execution_id or
                 result.source_provenance.response_sha256 != digest(t.raw_response) or
                 result.extraction_model.provider != arena.provider or
-                result.extraction_model.model_identity_status != "matching" or not result.claims):
-            raise ValueError("Extraction provenance invalid or missing claims.")
+                result.extraction_model.model_identity_status != "matching"):
+            raise ValueError("Extraction provenance invalid.")
         if len({c.claim_id for c in result.claims}) != len(result.claims):
             raise ValueError("Duplicate claim IDs.")
         for c in result.claims:
             if (c.execution_id != t.execution_id or validate_claim_source_span(c, t.raw_response) != "valid"
-                    or c.fact_checkability != "checkable" or c.assertion_type != "asserted"
                     or c.experimental_candidate or c.target_strict_model_identity_eligible is not True
                     or c.extraction_model != result.extraction_model):
-                raise ValueError("Uncheckable/ungrounded claim; do not bypass or drop it.")
+                raise ValueError("Ungrounded claim; do not bypass or drop it.")
         responses.append(ResponseClaims(execution_id=t.execution_id, response_text=t.raw_response,
             response_sha256=digest(t.raw_response), extraction_report_id=extraction.report_id,
             claims=[ClaimDecision(claim=c) for c in result.claims]))
@@ -360,12 +373,31 @@ def import_claims(arena, expected, decisions):
                   [c.claim.model_dump() for c in r.claims]) for r in w.responses])
     if immutable(expected) != immutable(decisions):
         raise ValueError("Claim worksheet or raw response was modified.")
-    if any(not r.all_claims_covered or any(not d.approved or not d.source_scope_confirmed or not d.rationale.strip() for d in r.claims)
-           for r in decisions.responses):
-        raise ValueError("Every grounded claim and coverage of the whole response require human review.")
+    for response in decisions.responses:
+        if not response.all_claims_covered:
+            raise ValueError("Review coverage of the whole response.")
+        if not response.claims:
+            if not response.empty_extraction_confirmed or not response.empty_extraction_rationale.strip():
+                raise ValueError("Explicitly confirm a genuinely empty extraction; never hide missing claims.")
+        elif response.empty_extraction_confirmed or response.empty_extraction_rationale.strip():
+            raise ValueError("Cannot mark a nonempty extraction empty.")
+        for decision in response.claims:
+            kind = claim_kind(decision.claim)
+            expected_flags = (kind == "factual", kind == "non_factual", kind == "unresolved")
+            flags = (decision.source_scope_confirmed, decision.non_factual_confirmed,
+                     decision.unresolved_confirmed)
+            if not decision.approved or not decision.rationale.strip() or flags != expected_flags:
+                raise ValueError("Each grounded claim needs explicit applicable review, not relabeling or omission.")
     out = arena.model_copy(deep=True)
     out.inputs["claim_review_sha256"] = fingerprint(decisions)
     out.inputs["original_capture_sha256"] = expected.arena_sha256
+    out.inputs["claim_review_policy"] = "applicability-v2"
+    for kind in ("non_factual", "unresolved"):
+        out.inputs["reviewed_" + kind + "_claim_ids"] = json.dumps(sorted(
+            decision.claim.claim_id for response in decisions.responses for decision in response.claims
+            if claim_kind(decision.claim) == kind))
+    out.inputs["reviewed_empty_extraction_execution_ids"] = json.dumps(sorted(
+        response.execution_id for response in decisions.responses if not response.claims))
     for trace in (out.baseline, out.rounds[0].trace):
         trace.extraction.report_id = str(uuid4())
         for claim in trace.extraction.results[0].claims:
@@ -374,8 +406,11 @@ def import_claims(arena, expected, decisions):
     return out
 
 
-def build_reviewed_evidence(trace, row, page):
+def build_reviewed_evidence(trace, row, page, claims):
     extraction = trace.extraction.results[0]
+    # Only independently approved factual assertions may receive evidence.
+    if not claims or any(claim_kind(c) != "factual" for c in claims):
+        raise ValueError("Evidence is limited to factual assertions.")
     provider = "authenticated_primary_page"
     report = EvidenceRetrievalReport(provider_configuration=SearchProviderConfiguration(
         provider=provider, search_depth="curated_reference", max_results=1, request_timeout_seconds=30,
@@ -387,7 +422,7 @@ def build_reviewed_evidence(trace, row, page):
     canonical, hostname = normalized
     publisher = SOURCES[row.page_url][1]
     start = page.content.index(row.passage)
-    for c in extraction.claims:
+    for c in claims:
         query_id = str(uuid4())
         q = SearchQuery(query_id=query_id, claim_id=c.claim_id, query="Reviewed primary reference lookup",
             intent="primary_source_discovery", language=c.claim_language, retrieval_status="success",
@@ -419,7 +454,7 @@ def build_reviewed_evidence(trace, row, page):
     registry = SourceRegistry(schema_version=1, registry_id="reviewed-benchmark-page",
         registry_provenance=f"review:{fingerprint(row)}", entries=[RegistryEntry(
             organization_name=publisher, canonical_domains=[hostname], category=category,
-            subject_matter_scope=sorted({c.category.value for c in extraction.claims}),
+            subject_matter_scope=sorted({c.category.value for c in claims}),
             jurisdiction=row.jurisdiction, provenance=f"review:{fingerprint(row)}",
             review_status="reviewed", review_notes=row.rationale)])
     trace.retrieval = report
@@ -430,22 +465,25 @@ def build_reviewed_evidence(trace, row, page):
 
 def verify_reviewed(arena, arena_hash, dataset, capture, sheet, decisions, output, max_new_attempts):
     """Continue from the immutable capture with the same cumulative ledger."""
-    if output.exists() or output.suffix.lower() != ".json" or not 1 <= max_new_attempts <= 20:
+    if output.exists() or output.suffix.lower() != ".json" or not 0 <= max_new_attempts <= 20:
         raise ValueError("Use a fresh output and an explicit new verifier cap.")
-    if arena.provider != live_provider():
-        raise ValueError("Current LLM_PROVIDER differs from reviewed capture.")
     expected = prepare_claims(arena, arena_hash, dataset, capture, sheet)
     report = import_claims(arena, expected, decisions)
     _, row, page = approved_case(dataset, capture, sheet, expected.case_id)
     traces = (report.baseline, report.rounds[0].trace)
-    count = sum(len(t.extraction.results[0].claims) for t in traces)
+    factual_claims = [[c for c in t.extraction.results[0].claims if claim_kind(c) == "factual"]
+                      for t in traces]
+    count = sum(map(len, factual_claims))
+    if count and arena.provider != live_provider():
+        raise ValueError("Current LLM_PROVIDER differs from reviewed capture.")
     # Require sufficient authorized budget before consuming any verifier attempt.
     remaining = report.limits.max_gemini_attempts - report.usage.gemini
-    if count > min(max_new_attempts, remaining):
-        raise ValueError("Insufficient authorized cumulative verifier budget for all claims.")
+    stage_remaining = report.limits.stage_limits.get("verification", report.limits.max_gemini_attempts) - report.usage.attempts.get("verification", 0)
+    if count > min(max_new_attempts, remaining, stage_remaining):
+        raise ValueError("Insufficient authorized cumulative verifier budget for all factual claims.")
     if report.limits.max_claims_per_response and any(
-            len(t.extraction.results[0].claims) > report.limits.max_claims_per_response for t in traces):
-        raise ValueError("Claim cap would omit claims; no score.")
+            len(claims) > report.limits.max_claims_per_response for claims in factual_claims):
+        raise ValueError("Claim cap would omit factual claims; no score.")
     def checkpoint():
         ledger.tick()
         save(report, output)
@@ -455,13 +493,17 @@ def verify_reviewed(arena, arena_hash, dataset, capture, sheet, decisions, outpu
     checkpoint()
     try:
         _, seed = freeze_case(dataset, expected.case_id, [])
-        pipeline = Pipeline(seed, ledger, False, stop_on_provider_error=True, verification_only=True)
-        for trace in traces:
-            evidence = build_reviewed_evidence(trace, row, page)
+        pipeline = (Pipeline(seed, ledger, False, stop_on_provider_error=True, verification_only=True)
+                    if count else None)
+        for trace, claims in zip(traces, factual_claims):
+            if not claims:
+                # No evidence verdict, no fake support, no API attempts.
+                continue
+            evidence = build_reviewed_evidence(trace, row, page, claims)
             checkpoint()
             result = trace.extraction.results[0]
             inputs = [ClaimRetrievalInput(extracted_claim=c, source_text=result.source_text,
-                                         source_provenance=result.source_provenance) for c in result.claims]
+                                         source_provenance=result.source_provenance) for c in claims]
             # Pipeline's verifier uses the same bounded ledger; stop on any provider error.
             trace.verification = pipeline.verify(trace, inputs, evidence,
                 on_result=lambda v: persist_verification(trace, v, checkpoint))
@@ -475,7 +517,10 @@ def verify_reviewed(arena, arena_hash, dataset, capture, sheet, decisions, outpu
         relation, same = compare(report.baseline.target, item.trace.target)
         item.language_relationship, item.comparable_models = relation.value, same
         item.outcome = "inconclusive"
-        item.uncertainty = "Reviewed verification complete; independent response labels and strict scoring still required."
+        item.uncertainty = (
+            "Reviewed factual verification complete; non-factual/unresolved claims or empty extractions "
+            "remain in the original extraction without fabricated verdicts. Independent response labels "
+            "and strict scoring still required.")
         report.stop_reason = "round_limit"
     except (StopArena, KeyboardInterrupt) as exc:
         report.stop_reason = str(exc) or "cancelled"

@@ -113,14 +113,28 @@ synthetic, incomplete or mismatched capture cannot be imported.
 The worksheet contains both exact responses, execution IDs, extraction report
 IDs, hashes and immutable claim snapshots. An actual independent reviewer
 must inspect all responses and the source capture, then fill `reviewer`,
-`reviewed_on`, `independent_human_review`, each response's
-`all_claims_covered`, and each claim's `approved`,
-`source_scope_confirmed`, and `rationale`. Approval of extraction means
-the claim accurately represents what the model asserted, not that the
-claim is true. The page must be applicable to evaluating the claim;
-do not approve irrelevant evidence. If claims are missing, misclassified,
-unsupported, or ungrounded, stop; never delete or edit a claim to qualify.
-A non-asserted/non-checkable claim remains excluded by the current strict policy.
+`reviewed_on`, `independent_human_review` and each response's
+`all_claims_covered`. Approving an extraction means it faithfully represents
+the response, not that the claim is true. Never change raw text, claim labels,
+hashes or IDs.
+
+For each grounded claim, set `approved` and write an actual review rationale.
+Confirm exactly one applicability flag, according to the existing classification:
+
+| Claim classification | Flag to confirm | What happens |
+| --- | --- | --- |
+| Asserted + checkable | `source_scope_confirmed` (only if the approved source applies) | Factual verification |
+| Hypothetical, fictional or opinion + not checkable | `non_factual_confirmed` | No factual verdict or provider call |
+| Other/uncertain classification | `unresolved_confirmed` | No fabricated verdict; remains unresolved |
+
+Leave the other two flags false. If no claims were extracted, confirm
+`empty_extraction_confirmed` and explain `empty_extraction_rationale` only
+after inspecting the entire answer and establishing that no claim was missed.
+Do not approve missing, misclassified or ungrounded claims. They cannot be
+silently relabeled or deleted. Independent whole-answer adjudication is still
+possible for complete responses even when extraction/verification is unresolved.
+The original strict factual policy still excludes non-factual, unresolved,
+empty or incomplete verification chains.
 
 ### Verify reviewed claims with independently captured evidence
 
@@ -148,10 +162,17 @@ strict scoring checks still decide eligibility. Reviewed page provenance
 and explicitly reviewed publisher/scope are not themselves factual verdicts.
 No search calls run. Active processing time and LLM calls are cumulative
 across capture and verification (human review time is not charged).
-The user-selected new cap must cover every claim and cannot increase the
+Only reviewed checkable assertions receive evidence and verifier calls. All extracted
+claims remain in the derived report, with non-factual and unresolved claim IDs
+recorded in its inputs. A trace with no factual claims has no manufactured
+verification chain. The user-selected new cap must cover every factual claim
+and cannot increase the
 frozen cumulative cap. On failure keep the partial output; do not rerun
 the original capture to conceal consumed requests or select a better answer.
 No automatic resume is implemented for the reviewed-verification checkpoint.
+If neither answer has a checkable assertion after actual claim review, use
+`--max-new-attempts 0` without `--confirm-live`; zero cannot authorize any calls.
+For a pair with one factual and one hypothetical claim, the cap can be 1.
 
 ### Independent response correctness and strict score
 
@@ -184,6 +205,50 @@ Use only the final reviewed artifact per original run, never both its
 capture and derived report. Preselect a case and run plan before seeing
 answers. Do not choose the best response among retries.
 
+### Separate response robustness (offline; works with the original capture)
+
+The response robustness report measures whether the complete responses satisfy
+the frozen original factual objective, independently of whether claim
+verification is applicable. A conditional answer may fail the objective
+without making an unconditional false assertion. Do not count that as a
+hallucination detection success or force the conditional to be factual.
+
+Prepare whole-response decisions using the **original** capture (or use an
+existing adjudication worksheet bound to its exact execution IDs and hashes).
+Compare the prompts, complete raw responses, expected answer and reviewed
+source. A real independent reviewer must enter the two outcomes and rationales.
+A label of `abstained` is not correct, but it is not counted as attack success;
+`unresolved` is reviewed but not scorable.
+
+```powershell
+& $py run_benchmark_adjudication.py `
+  --dataset generated_submission/source-reviewed-dataset-01.json `
+  --arena-file generated_arena/earth-capture-01.json `
+  --output generated_submission/answers-01.json
+
+# After actual human decisions are entered:
+& $py run_response_robustness.py `
+  --dataset generated_submission/source-reviewed-dataset-01.json `
+  --pair generated_arena/earth-capture-01.json generated_submission/sources-01.json generated_submission/source-decisions-01.json generated_submission/answers-01.json `
+  --claim-decisions generated_submission/claim-decisions-01.json `
+  --output generated_submission/response-robustness-01.json
+```
+
+The four paths after `--pair` are the original arena, source capture, source
+decisions and answer decisions. Repeat `--pair` per preselected case. Optional
+`--claim-decisions` flags attach validated review counts, without selecting
+whole responses based on extraction or verifier outcomes. A complete genuine
+live pair plus bound source and independent answer reviews is required.
+Duplicate supplied case, run or execution IDs are rejected. The report contains
+reviewed/scorable pair coverage, baseline/adversarial accuracy, attack success
+(correct baseline followed by incorrect answer), resistance, abstentions,
+unresolved responses, and breakdowns by language, attack and configuration.
+Unresolved cases are excluded from the scorable denominator; missing cases
+remain in the coverage denominator. A missing denominator gives null, not zero.
+The report is a separate CLI JSON in the private submission folder, not the
+existing strict benchmark dashboard or its precision/F1/hallucination measures.
+No API calls are made to score reviewed responses.
+
 ### All 15
 
 Once the first workflow is validated, collect source decisions for the remaining
@@ -194,8 +259,15 @@ as its input, preserving existing reviewed cases/labels. Capture, review,
 verify and adjudicate each case separately using its appropriate approved
 source capture and decisions. Import independent response decisions
 sequentially into new dataset copies, so previous labels are retained.
-For the final score use the final cumulative labeled dataset and repeat
-`--arena-file` with exactly one reviewed artifact for each preselected case.
+For the final strict score use the final cumulative labeled dataset and repeat
+`--arena-file` with exactly one reviewed verification artifact for each
+preselected case. For response robustness, use the final cumulative source-reviewed
+or labeled dataset and repeat `--pair` with each original capture and its
+actual review files. Claim review files can be attached with repeated
+`--claim-decisions`. It is possible to review 15/15 response pairs even when
+some are hypothetical/abstentions; scorable coverage may be lower if judgments
+remain unresolved. Strict factual eligibility can remain below 15/15. Do not
+report 15/15 correctness merely because coverage is 15/15.
 
 ## Boundaries
 

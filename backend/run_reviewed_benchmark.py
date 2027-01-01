@@ -5,7 +5,7 @@ from pathlib import Path
 from core.adaptive_config import Limits, StopArena
 from core.console import write_console
 from engines.reviewed_benchmark import (SourceCapture, SourceWorksheet, ClaimWorksheet,
-    prepare_sources, approve_dataset, run_capture, prepare_claims, verify_reviewed, digest)
+    prepare_sources, approve_dataset, run_capture, prepare_claims, verify_reviewed, digest, claim_kind)
 from schemas.adaptive import ArenaReport
 from schemas.benchmark import Dataset
 
@@ -83,17 +83,22 @@ def main(argv=None):
                 raw = a.arena_file.read_bytes()
                 arena = ArenaReport.model_validate_json(raw)
                 if a.step == "claims":
-                    write(a.output, prepare_claims(arena, digest(raw), data, sources, sheet))
+                    review = prepare_claims(arena, digest(raw), data, sources, sheet)
+                    write(a.output, review)
+                    kinds = [claim_kind(d.claim) for r in review.responses for d in r.claims]
+                    write_console("Claim review required: " + ", ".join(
+                        f"{k}={kinds.count(k)}" for k in ("factual", "non_factual", "unresolved"))
+                        + ". No automatic decisions.\n")
                 else:
-                    if not a.confirm_live or not 1 <= a.max_new_attempts <= 20:
-                        p.error("Explicit live authorization and bounded new verifier attempts required.")
+                    if not 0 <= a.max_new_attempts <= 20 or (a.max_new_attempts > 0 and not a.confirm_live):
+                        p.error("Explicit live authorization and bounded new verifier attempts required; zero permits no calls.")
                     result = verify_reviewed(arena, digest(raw), data, sources, sheet,
                         load(ClaimWorksheet, a.claim_decisions), a.output, a.max_new_attempts)
                     write_console(f"Verification: {result.stop_reason}; cumulative attempts={result.usage.attempts}\n")
                     return int(result.stop_reason != "round_limit")
     except (OSError, ValueError, KeyError, StopArena) as exc:
         p.error(f"Review workflow stopped ({type(exc).__name__}); check inputs, actual approvals, budgets and output names.")
-    write_console(f"Saved {a.output}. No automatic approvals or Gemini calls.\n")
+    write_console(f"Saved {a.output}. No automatic approvals or LLM calls.\n")
     return 0
 
 

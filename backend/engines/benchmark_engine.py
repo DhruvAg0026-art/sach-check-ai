@@ -78,6 +78,8 @@ def assess(trace, case, role, row):
             or not claims or any(validate_claim_source_span(c, t.raw_response) != "valid" for c in claims)):
         exclude("ungrounded_claim")
         return correct, None
+    if any(c.assertion_type != "asserted" or c.fact_checkability != "checkable" for c in claims):
+        exclude("non_factual_or_unresolved_claims")
     if result.extraction_model.provider == "mock":
         row.synthetic = True
     if result.extraction_model.model_identity_status != "matching":

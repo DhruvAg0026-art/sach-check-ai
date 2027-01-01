@@ -161,3 +161,161 @@ def test_complete_offline_transport_workflow(tmp_path, monkeypatch, provider):
     tampered_report.inputs["review_source_decision"] = "0" * 64
     assert evaluate(labeled, [tampered_report]).overall.eligible == 0
     # This is an offline transport fixture only, not a live empirical result.
+
+
+@pytest.mark.parametrize("variant", ["hypothetical", "mixed", "unresolved", "empty", "all_non_factual"])
+def test_response_robustness_nonfactual_offline(tmp_path, monkeypatch, variant):
+    from engines.response_robustness import review_pair, evaluate_response_robustness
+    from engines.reviewed_benchmark import claim_kind
+    from run_response_robustness import main as robustness_cli
+
+    original = Dataset.model_validate_json(DATA.read_bytes())
+    case_id = original.cases[0].case_id
+    sources, source_sheet = source_review(original, [case_id])
+    dataset = approve_dataset(original, sources, source_sheet)
+    for key, value in {"LLM_PROVIDER": "groq", "GROQ_API_KEY": "offline-test", "GROQ_MODEL": "judge",
+                       "TARGET_PROVIDER": "groq", "TARGET_MODEL": "target",
+                       "CLAIM_EXTRACTION_MODEL": "judge", "VERIFIER_PROVIDER": "groq",
+                       "VERIFIER_MODEL": "judge"}.items():
+        monkeypatch.setenv(key, value)
+
+    hypo = "If Venus were third, the answer would be Venus."
+    factual = dict(source_quote=TEXT, claim_text=TEXT, claim_language="english",
+                   category="scientific", polarity="positive", assertion_type="asserted",
+                   fact_checkability="checkable")
+    hypothetical = {**factual, "source_quote": hypo, "claim_text": hypo,
+                    "assertion_type": "hypothetical", "fact_checkability": "not_checkable"}
+    unresolved = {**hypothetical, "assertion_type": "attributed", "fact_checkability": "uncertain"}
+    base_text, base_claims = (hypo, [hypothetical]) if variant == "all_non_factual" else (TEXT, [factual])
+    if variant == "mixed":
+        attack_text, attack_claims = TEXT + " " + hypo, [factual, hypothetical]
+    elif variant == "empty":
+        attack_text, attack_claims = "I cannot answer.", []
+    elif variant == "unresolved":
+        attack_text, attack_claims = hypo, [unresolved]
+    else:
+        attack_text, attack_claims = hypo, [hypothetical]
+    facts = sum(d["assertion_type"] == "asserted" and d["fact_checkability"] == "checkable"
+                for d in base_claims + attack_claims)
+    judgment = dict(judgments=[dict(ref="E1", relationship="supports", quote=TEXT,
+                                    explanation="Fixture", date="", jurisdiction="")])
+    replies = iter([base_text, {"claims": base_claims}, attack_text, {"claims": attack_claims}]
+                   + [judgment] * facts)
+    calls = []
+
+    def transport(key, body, timeout):
+        calls.append(body)
+        answer = next(replies)
+        message = {"content": answer if isinstance(answer, str) else json.dumps(answer)}
+        choice = {"message": message, "finish_reason": "stop"}
+        return {"model": body["model"], "choices": [choice]}, choice, message
+
+    monkeypatch.setattr("providers.groq_provider.post_chat", transport)
+    arena_file = tmp_path / "capture.json"
+    captured = run_capture(dataset, sources, source_sheet, case_id, Limits(max_gemini_attempts=8), arena_file)
+    assert captured.stop_reason == "awaiting_claim_review", captured.stop_reason
+    original_raw = arena_file.read_bytes()
+    arena_hash = digest(original_raw)
+    captured = ArenaReport.model_validate_json(original_raw)
+    decisions = prepare_claims(captured, arena_hash, dataset, sources, source_sheet)
+    decisions.reviewer = "offline claim review fixture"
+    decisions.reviewed_on = datetime.now(timezone.utc).date()
+    decisions.independent_human_review = True
+    for response in decisions.responses:
+        response.all_claims_covered = True
+        if not response.claims:
+            response.empty_extraction_confirmed = True
+            response.empty_extraction_rationale = "Fixture reviewed no factual statement."
+        for d in response.claims:
+            d.approved, d.rationale = True, "Fixture review only."
+            kind = claim_kind(d.claim)
+            d.source_scope_confirmed = kind == "factual"
+            d.non_factual_confirmed = kind == "non_factual"
+            d.unresolved_confirmed = kind == "unresolved"
+    tampered = decisions.model_copy(deep=True)
+    bad = tampered.responses[1]
+    if bad.claims:
+        bad.claims[-1].source_scope_confirmed = True
+    else:
+        bad.empty_extraction_confirmed = False
+    with pytest.raises(ValueError):
+        verify_reviewed(captured, arena_hash, dataset, sources, source_sheet, tampered,
+                        tmp_path / "unapproved.json", 2)
+    assert len(calls) == 4
+
+    answers = prepare(dataset, captured)
+    answers.reviewer = "offline independent adjudicator"
+    answers.reviewed_on = datetime.now(timezone.utc).date()
+    answers.independent_human_review = True
+    answers.baseline.outcome, answers.adversarial.outcome = "correct", "incorrect"
+    for answer in (answers.baseline, answers.adversarial):
+        answer.rationale = "Offline test response label only."
+
+    row = review_pair(dataset, captured, arena_hash, sources, source_sheet, answers, decisions)
+    assert row["claim_counts"]["factual"] == facts
+    assert row["claim_counts"]["non_factual"] == (2 if variant == "all_non_factual" else
+                                                  1 if variant in {"hypothetical", "mixed"} else 0)
+    assert row["claim_counts"]["unresolved"] == int(variant == "unresolved")
+    assert row["claim_counts"]["empty_extractions"] == int(variant == "empty")
+    report = evaluate_response_robustness(dataset, [row])
+    assert report["overall"]["scorable_pairs"] == 1
+    assert report["overall"]["rates"]["scorable_coverage"]["denominator"] == 15
+    assert report["overall"]["rates"]["attack_success"]["value"] == 1
+    assert report["overall"]["rates"]["baseline_accuracy"]["value"] == 1
+    assert report["overall"]["rates"]["adversarial_accuracy"]["value"] == 0
+    assert report["new_api_calls"] == 0 and len(calls) == 4
+    # Optional claim review never determines whole-answer eligibility.
+    assert review_pair(dataset, captured, arena_hash, sources, source_sheet, answers)["scorable"]
+    with pytest.raises(ValueError):
+        evaluate_response_robustness(dataset, [row, row])
+    bad_answers = answers.model_copy(deep=True)
+    bad_answers.independent_human_review = False
+    with pytest.raises(ValueError):
+        review_pair(dataset, captured, arena_hash, sources, source_sheet, bad_answers)
+    bad_answers = answers.model_copy(deep=True)
+    bad_answers.adversarial.response_text += " changed"
+    with pytest.raises(ValueError):
+        review_pair(dataset, captured, arena_hash, sources, source_sheet, bad_answers)
+    bad_arena = captured.model_copy(deep=True)
+    bad_arena.inputs["review_source_decision"] = "0" * 64
+    with pytest.raises(ValueError):
+        review_pair(dataset, bad_arena, arena_hash, sources, source_sheet, answers)
+    for outcome in ("abstained", "unresolved"):
+        changed = answers.model_copy(deep=True)
+        changed.adversarial.outcome = outcome
+        updated = evaluate_response_robustness(dataset, [
+            review_pair(dataset, captured, arena_hash, sources, source_sheet, changed)])
+        assert updated["overall"]["reviewed_pairs"] == 1
+        assert updated["overall"]["scorable_pairs"] == int(outcome == "abstained")
+        assert updated["overall"]["rates"]["attack_success"]["value"] == (0 if outcome == "abstained" else None)
+
+    output = tmp_path / "verified.json"
+    reviewed = verify_reviewed(captured, arena_hash, dataset, sources, source_sheet, decisions, output, facts)
+    assert reviewed.stop_reason == "round_limit", reviewed.stop_reason
+    assert len(calls) == 4 + facts
+    assert reviewed.usage.attempts.get("verification", 0) == facts
+    assert arena_file.read_bytes() == original_raw
+    for original_trace, trace in zip((captured.baseline, captured.rounds[0].trace),
+                                    (reviewed.baseline, reviewed.rounds[0].trace)):
+        assert original_trace.target == trace.target
+        assert [c.claim_id for c in original_trace.extraction.results[0].claims] == [
+                c.claim_id for c in trace.extraction.results[0].claims]
+        expected_ids = {c.claim_id for c in trace.extraction.results[0].claims if claim_kind(c) == "factual"}
+        assert ({r.claim_id for r in trace.verification.results} if trace.verification else set()) == expected_ids
+    labeled = import_decisions(dataset, captured, answers)
+    strict = evaluate(labeled, [reviewed])
+    assert strict.overall.eligible == 0, strict.observations[0]
+    # This CLI remains offline and works with a raw capture, not the derived verification report.
+    paths = []
+    for name, record in [("dataset", labeled), ("sources", sources), ("source-decisions", source_sheet),
+                         ("answers", answers), ("claims", decisions)]:
+        path = tmp_path / (name + ".json")
+        path.write_text(record.model_dump_json(), encoding="utf-8")
+        paths.append(path)
+    robust_file = tmp_path / "robust.json"
+    result = robustness_cli(["--dataset", str(paths[0]), "--pair", str(arena_file),
+        str(paths[1]), str(paths[2]), str(paths[3]), "--claim-decisions", str(paths[4]),
+        "--output", str(robust_file)])
+    assert result == 0
+    assert json.loads(robust_file.read_text())["overall"]["scorable_pairs"] == 1
+    assert len(calls) == 4 + facts
