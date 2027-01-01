@@ -1,15 +1,32 @@
-# Hosted demo
+# Deploy the hosted demo
 
-The hosted demo uses a Vercel static frontend and a Render FastAPI service. The frontend routes `/api/*` to the Render API. Live provider execution stays disabled (`API_ENABLE_LIVE=false`); no Google or Tavily credentials are required for the offline demo.
+The repository includes a Vercel static frontend and a Render FastAPI service. The supported public deployment is a **synthetic offline demo**. Keep provider execution disabled and do not store private data in it.
 
-## Render API
+## Render — backend
 
-Import the repository as a Blueprint using `render.yaml`. The API runs from `backend`, binds to `0.0.0.0:8000`, and exposes `/api/v1/health` for its health check.
+1. Import the repository as a Render Blueprint using [render.yaml](render.yaml).
+2. Confirm root directory `backend`, build command `pip install -r requirements.txt`, start command `python main.py` and health endpoint `/api/v1/health`.
+3. Keep `API_HOST=0.0.0.0` and `API_ENABLE_LIVE=false`. The local API default port is 8000. Do not add Gemini or Tavily credentials to the public demo.
+4. Confirm the deployed health endpoint returns success; inspect `/api/v1/capabilities` and confirm live execution is disabled.
 
-## Vercel frontend
+## Vercel — frontend
 
-Import the same repository as a Vercel project with **Root Directory** set to `frontend` and framework **Vite**. The `frontend/vercel.json` file proxies API requests to Render and sends client-side routes to the SPA entry point.
+1. Import the same GitHub repository, choose **Vite**, set Root Directory to `frontend`, install with `npm ci` and build with `npm run build` (output `dist`).
+2. [frontend/vercel.json](frontend/vercel.json) proxies `/api/*` to `https://sach-check-ai-arena-api.onrender.com` and falls back to `index.html` for SPA navigation. If the Render URL changes, update the proxy destination on a feature branch.
+3. Deploy from `main` after the PR checks. Use branch previews for review. The frontend needs no credentials; GitHub Pages alone would not host the FastAPI backend.
 
-## Demo limits
+## Manual smoke checklist
 
-The API stores reports in local generated directories. On a free Render instance, reports can be lost when the service restarts or redeploys. Treat this as an offline demo with synthetic questions and data, not a durable or private workspace. Do not enable live execution or add provider keys without a separately reviewed budget and authorization.
+- [ ] Frontend loads on desktop and mobile; backend health is online.
+- [ ] AI Arena accepts a mock curated question and a mock custom question.
+- [ ] Job polling, partial/complete report display, History and saved benchmark work.
+- [ ] Refreshing a nested route still opens the SPA.
+- [ ] Live mode is disabled, no private reports are exposed, and no keys are shipped to the client.
+
+The GitHub commit deployment status can confirm a build, but it cannot confirm runtime configuration or provider security. Recheck these items after changing deployment settings.
+
+## Limits and production gates
+
+A free hosted instance can sleep or restart. Reports live in local generated directories and may be lost on restart/redeploy; in-memory history and pending jobs are not durable. Use saved synthetic artifacts as the demo fallback. The MVP has no per-user authentication or report authorization, so treat any hosted data as potentially public.
+
+Before enabling public live execution, implement authentication and per-report authorization, isolated durable storage, data retention/deletion, input abuse controls, rate limits and hard spending quotas across requests, server-side secrets and HTTPS. CORS and per-job budgets alone are not access control or global cost protection. Review deployment settings separately from code changes.

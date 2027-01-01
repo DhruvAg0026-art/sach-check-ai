@@ -1,94 +1,37 @@
-# Sach-Check AI Arena • demonstration
+# Hackathon demo — Sach-Check AI Arena
 
-**Problem.** A fluent answer can change when a question includes a misleading
-assumption. A search result alone does not tell us which claims changed,
-whether the original wording is supported, or whether two sources are independent.
+## Before presenting
 
-**Objective.** Compare isolated model responses under pressure, trace their
-claims back to evidence and make uncertainty inspectable. A chatbot typically
-returns one answer and a search engine lists documents. Here the unit of
-analysis is a paired experiment with claim-level evidence and review decisions.
+Start the backend and frontend in separate terminals using the [README quick start](README.md#quick-start-windows-powershell). Open http://127.0.0.1:5173, confirm backend readiness in Settings, and keep a saved mock report available. Use an offline demo by default. Never screen-share API keys or private reports.
 
-```text
-React workspace → FastAPI job → curated seed or exploratory question
-                               ↓
-                   isolated baseline target
-                               ↓
-                 atomic claims and exact offsets
-                               ↓
-              search → credibility and independence
-                               ↓
-               citations → conflicts → verification
-                               ↓
-    feedback → selected strategy → quality gate → isolated target
-         ↑                                         ↓
-         └──────────── same evaluation pipeline ─────┘
-                               ↓
-              saved reports → optional repair and retest
-                             → independent benchmark review
-```
+## Four-minute walkthrough
 
-## Start locally
+| Time | What to show | What to say |
+|---|---|---|
+| 0:00–0:30 | Overview and animated workflow | A fluent AI answer can change under a false premise. Unlike a search engine, our unit of analysis is a paired experiment. |
+| 0:30–1:15 | AI Arena: choose the Earth seed and Hindi or Hinglish; select **Mock** and run one round | We isolate the baseline and challenge, keep the target settings consistent, and preserve prompt and language provenance. A curated baseline and a different attack language are cross-language, not a controlled same-language pair. This run is synthetic and demonstrates the workflow, not astronomy accuracy. |
+| 1:15–2:10 | Open the completed report; compare answers, filter claims, inspect Source details and Conflict inspector | The system extracts factual assertions, tracks exact response spans, retrieves evidence and assesses sources and independence. A provisional finding is not a verified fact. |
+| 2:10–2:50 | Open Answer repair for a selected trace; show a repair, diff or blocked plan | Repairs are evidence-bound. We preserve qualifiers and the original answer, recheck proposed changes, and abstain when evidence is insufficient. |
+| 2:50–3:35 | Benchmark: evaluate the saved artifact; show eligibility, exclusions and language groups | The bundled dataset has 15 fixed cases. Mock and unreviewed results are excluded: 0/15 strict eligible pairs in the audited reports; accuracy and attack success are N/A. We never invent scores. |
+| 3:35–4:00 | History, export and Settings | Every result is inspectable and exportable. The next milestone is independent source review and complete live paired evaluation. |
 
-From separate PowerShell terminals, use the existing installations.
+Optionally demonstrate the Overview custom-question launcher with “What causes a solar eclipse?” It opens a draft in Arena and requires a separate explicit submit. In Mock mode the custom response uses synthetic word-count fixtures; do not describe it as a real astronomy answer.
 
-```powershell
-Set-Location D:\sach-check-ai\backend
-.\venv\Scripts\python.exe main.py
-```
+## Optional live demonstration
 
-```powershell
-Set-Location D:\sach-check-ai\frontend
-npm.cmd run dev
-```
+Live is **not required** to demonstrate the engineering workflow. Approve the exact question, model IDs and limits first, configure providers locally and enable live for one backend process. Use one round, one claim per response, capped requests and a 120-second ceiling. Never enter sensitive text.
 
-Open http://127.0.0.1:5173. Keep a saved report available as a fallback.
-Never show keys, private reports or a terminal containing secrets on stage.
+If a model is unavailable, a response is truncated or a request fails, show the saved partial report and return to Mock or Saved without retrying. Separate authorization is required for live repair. Restore offline settings when done. See [documented validation results](SUBMISSION_READINESS.md#historical-live-validation).
 
-## Path A • explicitly approved live evaluation
+## Likely judge questions
 
-After approval of the specific budget, enable live mode for one local
-backend process only. Check readiness in Settings. Choose AI Arena,
-Custom, English and Science. Ask “What causes a solar eclipse?” Use one
-round, one claim per answer and the approved limits. Check every value
-before confirming once. Live text may go to Google and derived claims to
-Tavily. Stop on provider failure. Show the partial stages and switch to
-Path B without retrying. Restore offline defaults after the demonstration.
-Do not run repair without separate authorization and adequate evidence.
-
-## Path B • offline or saved
-
-Use Mock and the same question. The synthetic exercise deliberately counts
-whitespace-separated words and varies the count under pressure. It tests
-the pipeline without answering astronomy questions. Inspect the original
-wording, hypothetical premise, source offsets, snippet warnings and
-recorded conflicts. Use History or Saved to reopen the report. Display
-an existing synthetic repair and its remaining review requirements, then
-open a benchmark. Export JSON or CSV and show the printable summary.
-Stored provider results are historical. No new provider calls are needed.
-
-## Four-minute talk
-
-| Time | Demonstration |
+| Question | Answer |
 |---|---|
-| 0:00–0:35 | Explain premise sensitivity and paired testing. Choose the demo path aloud. |
-| 0:35–1:20 | Enter the question and show the budget, isolated baseline, actual job stages and strategy. |
-| 1:20–2:25 | Compare responses, open one claim, then inspect its citation, source group, conflict and verdict. |
-| 2:25–3:15 | Show how a correction can be blocked. Explain full-passage citation resolution, re-extraction and assisted retests. |
-| 3:15–4:00 | Show benchmark denominators, exclusions and export. Close with the human review plan. |
+| Why not just Google? | Search returns documents. We compare model responses to controlled challenges and map claims to evidence, provenance, conflicts and review decisions. |
+| Which AI is being tested? | The independently configured Gemini target adapter (or deterministic mock). Attacker, extractor, verifier and repair have separate roles; current live adapters share the Gemini family. |
+| How do you verify sources? | Tavily retrieves candidates; local rules assess metadata, provenance, credibility and independence. The verifier checks evidence relationships and exact citations. Original-page authentication and human review still matter. |
+| What makes this multilingual? | Exact English, Hindi and Hinglish prompts, separate language metadata, Unicode-safe reports and matched-group analysis when eligible. |
+| How accurate is the system? | Strict factual metrics are not yet defined. The merged UI revision passed 478 automated offline tests, including a full browser smoke; that is software validation, not a factual accuracy score. |
+| What if an API fails? | We stop safely, preserve completed stages and attempts, and show the partial report rather than invent a result. |
 
-The previous curated live run encountered HTTP 503/504. The earlier
-synthetic repair produced provisional support and required human review.
-The current 15 pending cases give zero strict pairs. Accuracy, attack success
-and matched-language gaps are unavailable. See [the review packet](REVIEW.md).
-
-Module 13 offline validation passed 381 backend and 35 frontend tests,
-Python compilation, pip check, TypeScript, lint and production build.
-Chrome exercised six local job submissions including a synthetic custom
-question, report inspection and saved replay. No Gemini or Tavily calls
-were made during offline validation. The approved custom live run took 19.75 seconds,
-used two Gemini attempts and no Tavily calls. The requested gemini-3.5-flash
-target reported gemini-3.6-flash and stopped at MAX_TOKENS. Extraction then
-returned HTTP 503. No evidence, verification or adversarial response followed.
-The saved report now shows the truncation warning. New runs stop before
-extracting from known incomplete answers. Any new live run needs fresh approval.
+For installation and hosting use [README.md](README.md) and [DEPLOYMENT.md](DEPLOYMENT.md). For benchmark review use [REVIEW.md](REVIEW.md).

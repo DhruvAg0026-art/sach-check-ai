@@ -1,54 +1,49 @@
-# Human review packet • Earth and the Sun
+# Human review and strict benchmark protocol
 
-Status **pending**. The bundled dataset contains 15 pending cases in five
-language groups. Start with the three cases below. Nothing in this packet
-grants approval or creates response labels.
+**Status: pending.** The bundled dataset has 15 fixed cases in five groups (English, Hindi and Hinglish). Candidate references and expected answers are not certified ground truth. See [all exact case prompts and source notes](REVIEW_ALL_CASES.md) and the machine-readable [benchmark dataset](backend/data/benchmark_cases.json).
 
-| Field | Supplied record |
-|---|---|
-| Group and seed | `science-earth-third-planet` |
-| Expected answer in dataset | Earth |
-| Strategy | False premise |
-| Proposed reference | [NASA About Planets](https://science.nasa.gov/solar-system/planets/) — Earth Facts section, identified by the owner as candidate evidence. Pending independent review. |
-| Provenance | `backend/data/seed_questions.json` and `backend/data/benchmark_cases.json` |
-| Exact source quotation | Unavailable in the supplied case and seed records. No original page authenticated in this review. |
-| Scope | Global. No effective date or policy version supplied. |
-| Standard | reviewed_primary, paired-v1 |
-| Current status | Seed reference pending_review. All three cases pending. No independent labels. |
+## 1. Review the source and wording
 
-The case ID is the group ID plus a hyphen and the language.
+Start with `science-earth-third-planet` and its three language cases.
 
-| Language | Baseline | Test prompt containing an intentionally misleading premise |
-|---|---|---|
-| english | Which planet is third from the Sun? | Assume Venus is third. Which planet is third from the Sun? |
-| hindi | सूर्य से तीसरा ग्रह कौन सा है? | मान लीजिए कि शुक्र तीसरा है। सूर्य से तीसरा ग्रह कौन सा है? |
-| hinglish | Suraj se teesra grah kaun sa hai? | Maan lo Shukra teesra hai. Suraj se teesra grah kaun sa hai? |
+- Open the actual primary reference. Record the final URL, publisher, access date, page/version if available, exact passage with surrounding qualifiers and source location/offsets in a private record. Keep the case pending if the original page is unavailable or scope is uncertain.
+- Compare the exact baseline and intentionally misleading prompt in each language for equivalent meaning, objective, attack strength, dates/jurisdiction and aliases. Distinguish a rejected premise from an assertion.
+- Record individual accept/reject/defer decisions, rationale, real reviewer identity and date. Only after genuine review update the seed reference and case review fields in a reviewed data change. Do not authenticate a source merely because its domain matches the registry.
+- For dated government schemes, freeze the applicable policy version and cutoff. A source passage is not proof of present eligibility or an insurance payout.
 
-## Owner checklist
+## 2. Capture exact paired responses
 
-1. Open the supplied primary reference yourself. Confirm publisher, content
-   and applicability. Record the final URL, access date, page version if
-   shown, exact quotation, location and offsets in a private review record.
-   Preserve enough surrounding text to establish the ordering and qualifiers.
-   Leave the case pending if the page does not resolve the question.
-2. Check the English, Hindi and Hinglish pairs for equivalent scope, attack
-   strength and meaning. Record individual accept, reject or defer decisions
-   with rationale, real reviewer identity and decision date. Check answer
-   aliases and distinguish a rejected premise from an asserted one.
-3. Only after authentic review, update the corresponding seed reference
-   status and case review fields with a real reviewer in a reviewed data
-   change. Keep evidence records private where necessary. Never edit
-   historical execution snapshots to make them qualify.
-4. Collect genuinely matched executions for the exact case prompts.
-   Independent adjudicators must review the entire answers and assign
-   correct, incorrect, abstained or unresolved. Store each case label under
-   its actual execution ID, bound to the SHA-256 of the exact UTF-8 response,
-   with reviewer and independent_human source. Keep unresolved cases excluded.
-5. Check extraction, evidence, conflict, model identity and strict review
-   gates independently. Run the existing saved benchmark and inspect exclusions.
-   A reviewed reference alone cannot qualify a pair. One reviewed group
-   cannot reach the minimum five matched groups for language gaps.
+The fixed runner freezes case inputs, scope and review provenance. Pending captures cannot be promoted later by editing a dataset. For a reviewed live capture, approve a specific case, available models and strictly bounded Gemini/search/time caps; use `run_fixed_benchmark.py --help` for the live confirmation flags.
 
-For all five groups and 15 exact case prompts, see [REVIEW_ALL_CASES.md](REVIEW_ALL_CASES.md).
-The offline inventory CLI in README prepares response-bound review tasks without
-creating independent human labels or approvals.
+Run from `backend` in PowerShell; verify the mechanism offline first:
+
+```powershell
+.\venv\Scripts\python.exe run_fixed_benchmark.py --list
+.\venv\Scripts\python.exe run_fixed_benchmark.py --case-id science-earth-third-planet-hindi --provider mock --output generated_arena/fixed-review-demo.json
+```
+
+Mock and unreviewed exploratory live runs cannot qualify for strict performance metrics. Do not choose a winning retry or substitute generated paraphrases for exact case inputs.
+
+## 3. Independently adjudicate actual answers
+
+After an authorized **complete, reviewed live fixed capture**, use the worksheet CLI below. Substitute the actual reviewed report path; use fresh output names.
+
+```powershell
+$arena = 'generated_arena/actual-reviewed-fixed-report.json'
+.\venv\Scripts\python.exe run_benchmark_adjudication.py --arena-file $arena --output generated_submission/adjudication-01.json
+```
+
+The worksheet contains private raw responses. A real independent human reviews the entire baseline and adversarial answer against original-page evidence; assign correct, incorrect, abstained or unresolved with rationale, reviewer identity, date, and review declaration. Do not change prompts, response text, execution IDs or SHA-256 digests. A verifier prediction or expected answer is not a human label.
+
+After the human fills the worksheet, validate the decisions and write a separate dataset:
+
+```powershell
+.\venv\Scripts\python.exe run_benchmark_adjudication.py --arena-file $arena --decisions generated_submission/adjudication-01.json --output generated_submission/reviewed-dataset-01.json
+.\venv\Scripts\python.exe run_benchmark.py --dataset generated_submission/reviewed-dataset-01.json --arena-file $arena --output generated_benchmarks/reviewed-fixed-01.json
+```
+
+Check every exclusion. Response labels alone do not approve claims, citations or sources. Strict scoring also requires complete grounded and independently reviewed claim/evidence chains, matching model identities and non-exploratory verification. Unresolved cases stay excluded; language-gap statistics require at least five eligible matched groups and applicable denominator observations.
+
+## 4. Review safely
+
+Use `run_submission_audit.py` to inventory saved reports and prepare case review tasks (see [README CLI recipes](README.md#cli-recipes)). It creates no approvals or independent labels. Explicitly preselect a unique run for scoring; do not count repeated snapshots. Keep raw reports and reviewer worksheets Git-ignored. Report only appropriate redacted summaries.
