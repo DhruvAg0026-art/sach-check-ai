@@ -46,7 +46,7 @@ export class ApiError extends Error {
     this.code = code
   }
 }
-async function request<T>(path: string, body?: object): Promise<T> {
+async function request<T>(path: string, body?: object, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
   let res: Response
   try {
     res = await fetch(
@@ -54,7 +54,7 @@ async function request<T>(path: string, body?: object): Promise<T> {
       body === undefined
         ? {}
         : {
-            method: 'POST',
+            method,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
           },
@@ -68,6 +68,8 @@ async function request<T>(path: string, body?: object): Promise<T> {
       404: 'Resource unavailable.',
       422: messages.invalid_request,
       429: messages.queue_full,
+      403: 'Live execution is disabled in the local backend.',
+      409: 'The saved artifact changed or is not eligible. Reload the benchmark review and check the case status.',
       503: messages.provider_503,
     }
     throw new ApiError(
@@ -95,6 +97,25 @@ export const api = {
   cancel: (key: string) => request<Job>('/jobs/' + id(key, 32) + '/cancel', {}),
   reports: () => request<Info[]>('/reports'),
   report: (key: string) => request<Report>('/reports/' + id(key, 64)),
+  benchmarkReviewCases: () => request<S['ReviewDashboard']>('/benchmark-review/cases'),
+  benchmarkReviewMetrics: () => request<S['BenchmarkMetricsResponse']>('/benchmark-review/metrics'),
+  saveAnswerReview: (caseId: string, body: S['AnswerSave']) =>
+    request<{ file_sha256: string; status: string }>(
+      '/benchmark-review/cases/' + encodeURIComponent(caseId) + '/answer', body, 'PUT'),
+  saveClaimReview: (caseId: string, body: S['ClaimSave']) =>
+    request<{ file_sha256: string; status: string }>(
+      '/benchmark-review/cases/' + encodeURIComponent(caseId) + '/claims', body, 'PUT'),
+  generateReviewWorksheets: () =>
+    request<S['WorksheetGeneration']>('/benchmark-review/worksheets', {}),
+  startBenchmarkReview: (body: S['BenchmarkAction']) =>
+    request<S['BenchmarkRunStatus']>('/benchmark-review/run', body),
+  benchmarkReviewRun: (key: string) =>
+    request<S['BenchmarkRunStatus']>('/benchmark-review/runs/' + id(key, 32)),
+  exportBenchmarkReviewJson: () =>
+    request<{ dashboard: S['ReviewDashboard']; metrics: S['BenchmarkMetricsResponse'] }>(
+      '/benchmark-review/export.json'),
+  exportBenchmarkReviewCsv: () =>
+    request<{ csv: string }>('/benchmark-review/export.csv'),
 }
 export const useCaps = () =>
   useQuery({ queryKey: ['caps'], queryFn: api.capabilities, refetchInterval: 30000 })

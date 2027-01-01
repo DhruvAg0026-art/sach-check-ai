@@ -72,7 +72,7 @@ export function candidates(round: S['Round']) {
 }
 export type ClaimRow = {
   id: string
-  claim?: S['ExtractedClaim'] | S['StandaloneClaim']
+  claim?: S['ExtractedClaim-Output'] | S['StandaloneClaim']
   result?: S['ClaimVerificationResult']
 }
 export function claimRows(

@@ -2,6 +2,7 @@
 from datetime import date, datetime, timezone
 from hashlib import sha256
 import json
+import os
 from time import monotonic
 from urllib.parse import urlsplit, urljoin
 from uuid import uuid4
@@ -25,6 +26,7 @@ from schemas.evidence import (EvidenceRecord, EvidenceRetrievalReport, EvidenceR
     SearchProviderConfiguration, SearchQuery, SearchQueryHit)
 from schemas.fixed_benchmark import case_fingerprint
 from schemas.prompt import EvidenceReference
+from schemas.target import ExperimentResult
 
 # Only the existing curated primary-source URLs (not arbitrary user URLs).
 SOURCES = {
@@ -234,39 +236,97 @@ def approved_case(dataset, capture, sheet, case_id):
     return case, row, page
 
 
-def run_capture(dataset, capture, sheet, case_id, limits, output):
-    if (output.exists() or output.suffix.lower() != ".json" or limits.max_rounds != 1
-            or limits.max_search_attempts != 0 or not 6 <= limits.max_gemini_attempts <= 20
-            or not 0 < limits.max_seconds <= 600):
-        raise ValueError("Fresh capture and explicit bounded cumulative limits required.")
+def run_capture(dataset, capture, sheet, case_id, limits, output, *, resume=False,
+                on_progress=None):
+    if (output.suffix.lower() != ".json" or output.is_symlink() or limits.max_rounds != 1
+            or limits.max_search_attempts != 0 or not 0 <= limits.max_gemini_attempts <= 20
+            or not 0 < limits.max_seconds <= 600 or output.exists() == (not resume)):
+        raise ValueError("Fresh or explicitly resumed capture and bounded cumulative limits required.")
+    if not resume and limits.max_gemini_attempts < 6:
+        raise ValueError("New captures require an explicit 6–20 request-attempt ceiling.")
     case, row, _ = approved_case(dataset, capture, sheet, case_id)
-    snapshot, seed = freeze_case(dataset, case_id, [])
-    # Actual case review plus direct approved source; never promote a prior capture.
-    refs = [EvidenceReference(url=row.page_url, source_name=SOURCES[row.page_url][1], status="verified")]
-    snapshot = snapshot.model_copy(update={"seed_references": refs})
-    seed = seed.model_copy(update={"evidence_refs": refs})
-    report = ArenaReport(fixed_case=snapshot, seed_id=case.seed_id, provider=live_provider(),
-        synthetic=False, language=case.language, limits=limits,
-        inputs={"review_source_capture": fingerprint(capture), "review_source_decision": fingerprint(row)})
-    report.rounds.append(Round(number=1, iteration=1, previous_round=None, parent_prompt_id=None,
-        strategy=Strategy(strategy_id="fixed_case", attack_type=case.strategy,
-                          rationale="Preselected reviewed benchmark pair.", instruction="Exact input."),
-        exploratory=False))
+    if resume:
+        report = ArenaReport.model_validate_json(output.read_bytes())
+        if (report.synthetic or report.provider != live_provider() or not report.fixed_case
+                or report.fixed_case.case_sha256 != case_fingerprint(case)
+                or report.fixed_case.case.case_id != case_id or len(report.rounds) != 1
+                or report.inputs.get("review_source_capture") != fingerprint(capture)
+                or report.inputs.get("review_source_decision") != fingerprint(row)
+                or report.limits.max_gemini_attempts > limits.max_gemini_attempts
+                or report.limits.max_seconds > limits.max_seconds
+                or limits.max_gemini_attempts < report.usage.gemini):
+            raise ValueError("Resume must match the same approved capture, provider and cumulative budgets.")
+        if report.stop_reason == "awaiting_claim_review":
+            return report
+        limits.stage_limits = report.limits.stage_limits
+        backup = output.with_name(output.name + ".resume-" + uuid4().hex + ".bak")
+        with backup.open("xb") as stream:
+            stream.write(output.read_bytes())
+            stream.flush()
+            os.fsync(stream.fileno())
+        report.limits = limits
+    else:
+        snapshot, seed = freeze_case(dataset, case_id, [])
+        # Actual case review plus direct approved source; never promote a prior capture.
+        refs = [EvidenceReference(url=row.page_url, source_name=SOURCES[row.page_url][1], status="verified")]
+        snapshot = snapshot.model_copy(update={"seed_references": refs})
+        seed = seed.model_copy(update={"evidence_refs": refs})
+        report = ArenaReport(fixed_case=snapshot, seed_id=case.seed_id, provider=live_provider(),
+            synthetic=False, language=case.language, limits=limits,
+            inputs={"review_source_capture": fingerprint(capture), "review_source_decision": fingerprint(row)})
+        report.rounds.append(Round(number=1, iteration=1, previous_round=None, parent_prompt_id=None,
+            strategy=Strategy(strategy_id="fixed_case", attack_type=case.strategy,
+                              rationale="Preselected reviewed benchmark pair.", instruction="Exact input."),
+            exploratory=False))
     def checkpoint():
         ledger.tick()
         save(report, output)
+        if on_progress:
+            on_progress(stage_name, report)
+    stage_name = "checkpoint"
+    def report_stage(name):
+        nonlocal stage_name
+        stage_name = name
+        if on_progress:
+            on_progress(stage_name, report)
     ledger = Ledger(limits, report.usage, checkpoint)
+    ledger.on_stage = report_stage
     checkpoint()
     try:
-        pipeline = FixedPipeline(seed, ledger, False, stop_on_provider_error=True)
+        snapshot = report.fixed_case
+        if snapshot is None:
+            raise ValueError("Fixed-case snapshot is required.")
+        seed = freeze_case(dataset, case_id, [])[1]
+        reviewed = [r for r in snapshot.seed_references if r.status == "verified"]
+        seed = seed.model_copy(update={"evidence_refs": reviewed})
+        pipeline = FixedPipeline(seed, ledger, False, stop_on_provider_error=True,
+                                 retry_rate_limits=True)
         for trace, prompt in ((report.baseline, None), (report.rounds[0].trace, case.attack)):
-            trace.target, experiment = pipeline.target(prompt, False)
-            checkpoint()
-            if trace.target.status != "success" or trace.target.completeness != "complete":
+            target = trace.target
+            if not target or target.status.value != "success" or target.completeness != "complete":
+                if target:
+                    _record_capture_failure(report, trace, "target")
+                trace.target, experiment = pipeline.target(prompt, False)
+                checkpoint()
+            else:
+                experiment = ExperimentResult(
+                    experiment_id=target.experiment_id, executions=[target],
+                    target_configuration=target.model_configuration,
+                    api_attempt_budget=max(
+                        target.model_configuration.max_attempts_per_execution,
+                        target.api_attempt_count),
+                    api_attempts_used=target.api_attempt_count, complete=True)
+            if trace.target.status.value != "success" or trace.target.completeness != "complete":
                 fail(trace.target.error_category)
-            trace.extraction = pipeline.extract(experiment)
-            checkpoint()
-            if len(trace.extraction.results) != 1 or trace.extraction.results[0].status != "success":
+            extracted = (trace.extraction.results[0] if trace.extraction and len(trace.extraction.results) == 1
+                         else None)
+            if not extracted or extracted.status.value != "success":
+                if trace.extraction:
+                    _record_capture_failure(report, trace, "extraction")
+                trace.extraction = pipeline.extract(experiment)
+                checkpoint()
+                extracted = trace.extraction.results[0] if len(trace.extraction.results) == 1 else None
+            if not extracted or extracted.status.value != "success":
                 raise StopArena("extraction_failed")
         report.rounds[0].outcome = "inconclusive"
         report.rounds[0].uncertainty = "Two responses captured; independent claim and response review required."
@@ -281,12 +341,31 @@ def run_capture(dataset, capture, sheet, case_id, limits, output):
     return report
 
 
+def _record_capture_failure(report, trace, stage):
+    history = json.loads(report.inputs.get("benchmark_resume_history", "[]"))
+    failures = []
+    if stage == "target" and trace.target:
+        failures = [{"execution_id": trace.target.execution_id,
+                     "http_status_code": item.http_status_code,
+                     "error_category": item.error_category}
+                    for item in trace.target.request_diagnostics]
+    elif stage == "extraction" and trace.extraction:
+        failures = [{"execution_id": result.source_provenance.execution_id,
+                     "http_status_code": item.http_status_code,
+                     "error_category": item.error_category}
+                    for result in trace.extraction.results
+                    for item in result.extraction_model.request_diagnostics]
+    history.append({"stage": stage, "failures": failures})
+    report.inputs["benchmark_resume_history"] = json.dumps(history, separators=(",", ":"))
+
+
 class ClaimDecision(Record):
     claim: ExtractedClaim
     approved: bool = False
     source_scope_confirmed: bool = False
     non_factual_confirmed: bool = False
     unresolved_confirmed: bool = False
+    evidence_ids: list[str] = Field(default_factory=list)
     rationale: str = ""
 
 

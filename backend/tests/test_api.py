@@ -70,7 +70,9 @@ def test_startup(client):
     assert not any(caps["live_ready"].values())
     assert not any(caps["providers_configured"].values())
     assert len(caps["languages"]) == 3
-    assert len(client.get("/openapi.json").json()["paths"]) == 13
+    paths = client.get("/openapi.json").json()["paths"]
+    assert len(paths) == 22
+    assert "/api/v1/benchmark-review/cases" in paths
     seeds = client.get(API + "/seeds?language=english&category=science").json()
     assert seeds and all(s["category"] == "science" for s in seeds)
     assert client.get(API + "/seeds/" + SEED).json() in seeds

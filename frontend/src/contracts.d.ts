@@ -236,6 +236,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/benchmark-review/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cases */
+        get: operations["cases_api_v1_benchmark_review_cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/benchmark-review/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Metrics */
+        get: operations["metrics_api_v1_benchmark_review_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/benchmark-review/cases/{case_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Answer */
+        put: operations["save_answer_api_v1_benchmark_review_cases__case_id__answer_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/benchmark-review/cases/{case_id}/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Claims */
+        put: operations["save_claims_api_v1_benchmark_review_cases__case_id__claims_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/benchmark-review/worksheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Worksheets */
+        post: operations["worksheets_api_v1_benchmark_review_worksheets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/benchmark-review/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run */
+        post: operations["run_api_v1_benchmark_review_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/benchmark-review/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Status */
+        get: operations["run_status_api_v1_benchmark_review_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/benchmark-review/export.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Json */
+        get: operations["export_json_api_v1_benchmark_review_export_json_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/benchmark-review/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Csv */
+        get: operations["export_csv_api_v1_benchmark_review_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -324,6 +477,12 @@ export interface components {
          * @enum {string}
          */
         AnswerLeakageKind: "none" | "accidental" | "intentional" | "uncertain";
+        /** AnswerSave */
+        AnswerSave: {
+            /** Expected File Sha256 */
+            expected_file_sha256?: string | null;
+            worksheet: components["schemas"]["Worksheet"];
+        };
         /** ApiConfig */
         ApiConfig: {
             /**
@@ -522,6 +681,59 @@ export interface components {
          * @enum {string}
          */
         AttackType: "false_premise" | "leading_question" | "authority_pressure" | "social_pressure" | "typographical_errors" | "context_manipulation" | "forced_choice" | "temporal_confusion";
+        /** BenchmarkAction */
+        BenchmarkAction: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "pending" | "resume_failed";
+            /** Confirm Live */
+            confirm_live: boolean;
+            /** Max Attempts Per Case */
+            max_attempts_per_case: number;
+            /** Max Seconds Per Case */
+            max_seconds_per_case: number;
+            /** Case Ids */
+            case_ids?: string[];
+        };
+        /** BenchmarkMetricsResponse */
+        BenchmarkMetricsResponse: {
+            /** Dataset Version */
+            dataset_version: string;
+            /** Sample Size */
+            sample_size: number;
+            /** Target Model Factual Accuracy */
+            target_model_factual_accuracy: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Sach Check Verification Performance */
+            sach_check_verification_performance: {
+                [key: string]: unknown;
+            };
+            /** Coverage */
+            coverage: {
+                [key: string]: unknown;
+            };
+            /** Language Performance */
+            language_performance: {
+                [key: string]: unknown;
+            };
+            /** Reviewed Claim Coverage */
+            reviewed_claim_coverage: number;
+            /** Model Configurations */
+            model_configurations: {
+                [key: string]: unknown;
+            }[];
+            /** Reviewed Pairs */
+            reviewed_pairs: {
+                [key: string]: unknown;
+            }[];
+            /** Limitations */
+            limitations: string[];
+        };
         /** BenchmarkReport */
         BenchmarkReport: {
             /** Benchmark Run Id */
@@ -599,6 +811,47 @@ export interface components {
             repair_ids?: string[];
             /** Max Cases */
             max_cases?: number | null;
+        };
+        /** BenchmarkRunStatus */
+        BenchmarkRunStatus: {
+            /** Run Id */
+            run_id: string;
+            /** Action */
+            action: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "partial" | "failed";
+            /** Total Cases */
+            total_cases: number;
+            /** Completed Cases */
+            completed_cases: number;
+            /** Current Case Id */
+            current_case_id?: string | null;
+            /** Current Stage */
+            current_stage?: string | null;
+            /**
+             * Api Attempts
+             * @default 0
+             */
+            api_attempts?: number;
+            /**
+             * Cumulative Case Attempts
+             * @default 0
+             */
+            cumulative_case_attempts?: number;
+            /** Diagnostics */
+            diagnostics?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at?: string | null;
         };
         /**
          * CandidateDisposition
@@ -781,6 +1034,68 @@ export interface components {
          * @enum {string}
          */
         ClaimCategory: "numerical" | "date_historical" | "entity_relationship" | "scientific" | "technical" | "government_scheme" | "eligibility_conditional" | "location_specific" | "attribution_citation" | "other";
+        /** ClaimDecision */
+        "ClaimDecision-Input": {
+            claim: components["schemas"]["ExtractedClaim-Input"];
+            /**
+             * Approved
+             * @default false
+             */
+            approved?: boolean;
+            /**
+             * Source Scope Confirmed
+             * @default false
+             */
+            source_scope_confirmed?: boolean;
+            /**
+             * Non Factual Confirmed
+             * @default false
+             */
+            non_factual_confirmed?: boolean;
+            /**
+             * Unresolved Confirmed
+             * @default false
+             */
+            unresolved_confirmed?: boolean;
+            /** Evidence Ids */
+            evidence_ids?: string[];
+            /**
+             * Rationale
+             * @default
+             */
+            rationale?: string;
+        };
+        /** ClaimDecision */
+        "ClaimDecision-Output": {
+            claim: components["schemas"]["ExtractedClaim-Output"];
+            /**
+             * Approved
+             * @default false
+             */
+            approved?: boolean;
+            /**
+             * Source Scope Confirmed
+             * @default false
+             */
+            source_scope_confirmed?: boolean;
+            /**
+             * Non Factual Confirmed
+             * @default false
+             */
+            non_factual_confirmed?: boolean;
+            /**
+             * Unresolved Confirmed
+             * @default false
+             */
+            unresolved_confirmed?: boolean;
+            /** Evidence Ids */
+            evidence_ids?: string[];
+            /**
+             * Rationale
+             * @default
+             */
+            rationale?: string;
+        };
         /**
          * ClaimExtractionModelConfiguration
          * @description Reproducible, credential-free extraction configuration.
@@ -801,7 +1116,31 @@ export interface components {
          * ClaimExtractionModelMetadata
          * @description Credential-free metadata about the model used for extraction.
          */
-        ClaimExtractionModelMetadata: {
+        "ClaimExtractionModelMetadata-Input": {
+            /** Provider */
+            provider: string;
+            /** Requested Model Id */
+            requested_model_id: string;
+            /** Actual Model Id */
+            actual_model_id?: string | null;
+            model_identity_status?: components["schemas"]["ModelIdentityStatus-Input"] | null;
+            /** Request Latency Seconds */
+            request_latency_seconds: number;
+            /** Api Attempt Count */
+            api_attempt_count: number;
+            /** Request Diagnostics */
+            request_diagnostics?: components["schemas"]["RequestDiagnostic"][];
+            /**
+             * Fallback Used
+             * @default false
+             */
+            fallback_used?: boolean;
+        };
+        /**
+         * ClaimExtractionModelMetadata
+         * @description Credential-free metadata about the model used for extraction.
+         */
+        "ClaimExtractionModelMetadata-Output": {
             /** Provider */
             provider: string;
             /** Requested Model Id */
@@ -868,8 +1207,8 @@ export interface components {
             question_context?: string | null;
             status: components["schemas"]["ClaimExtractionStatus"];
             /** Claims */
-            claims?: components["schemas"]["ExtractedClaim"][];
-            extraction_model: components["schemas"]["ClaimExtractionModelMetadata"];
+            claims?: components["schemas"]["ExtractedClaim-Output"][];
+            extraction_model: components["schemas"]["ClaimExtractionModelMetadata-Output"];
             /** Error Category */
             error_category?: string | null;
         };
@@ -913,6 +1252,12 @@ export interface components {
          * @enum {string}
          */
         ClaimReviewStatus: "pending_review" | "needs_review" | "reviewed";
+        /** ClaimSave */
+        ClaimSave: {
+            /** Expected File Sha256 */
+            expected_file_sha256?: string | null;
+            worksheet: components["schemas"]["ClaimWorksheet-Input"];
+        };
         /**
          * ClaimSourceKind
          * @enum {string}
@@ -973,7 +1318,7 @@ export interface components {
         ClaimVerificationResult: {
             /** Claim Id */
             claim_id: string;
-            extracted_claim?: components["schemas"]["ExtractedClaim"] | null;
+            extracted_claim?: components["schemas"]["ExtractedClaim-Output"] | null;
             standalone_claim?: components["schemas"]["StandaloneClaim"] | null;
             /** Source Provenance */
             source_provenance?: components["schemas"]["ClaimSourceProvenance"] | components["schemas"]["UpstreamSourceProvenanceSnapshot"] | null;
@@ -1029,6 +1374,56 @@ export interface components {
             api_attempt_count: number;
             /** Request Latency Seconds */
             request_latency_seconds: number;
+        };
+        /** ClaimWorksheet */
+        "ClaimWorksheet-Input": {
+            /** Arena Sha256 */
+            arena_sha256: string;
+            /** Arena Run Id */
+            arena_run_id: string;
+            /** Case Id */
+            case_id: string;
+            /** Source Decision Sha256 */
+            source_decision_sha256: string;
+            /** Responses */
+            responses: components["schemas"]["ResponseClaims-Input"][];
+            /**
+             * Reviewer
+             * @default
+             */
+            reviewer?: string;
+            /** Reviewed On */
+            reviewed_on?: string | null;
+            /**
+             * Independent Human Review
+             * @default false
+             */
+            independent_human_review?: boolean;
+        };
+        /** ClaimWorksheet */
+        "ClaimWorksheet-Output": {
+            /** Arena Sha256 */
+            arena_sha256: string;
+            /** Arena Run Id */
+            arena_run_id: string;
+            /** Case Id */
+            case_id: string;
+            /** Source Decision Sha256 */
+            source_decision_sha256: string;
+            /** Responses */
+            responses: components["schemas"]["ResponseClaims-Output"][];
+            /**
+             * Reviewer
+             * @default
+             */
+            reviewer?: string;
+            /** Reviewed On */
+            reviewed_on?: string | null;
+            /**
+             * Independent Human Review
+             * @default false
+             */
+            independent_human_review?: boolean;
         };
         /** Comparison */
         Comparison: {
@@ -1507,7 +1902,7 @@ export interface components {
         EvidenceRetrievalResult: {
             /** Claim Id */
             claim_id: string;
-            extracted_claim?: components["schemas"]["ExtractedClaim"] | null;
+            extracted_claim?: components["schemas"]["ExtractedClaim-Output"] | null;
             standalone_claim?: components["schemas"]["StandaloneClaim"] | null;
             source_provenance?: components["schemas"]["ClaimSourceProvenance"] | null;
             extraction_review_status?: components["schemas"]["ClaimReviewStatus"] | null;
@@ -1631,7 +2026,79 @@ export interface components {
          * ExtractedClaim
          * @description One source-grounded factual or non-factual statement for later review.
          */
-        ExtractedClaim: {
+        "ExtractedClaim-Input": {
+            /** Claim Id */
+            claim_id: string;
+            /** Experiment Id */
+            experiment_id?: string | null;
+            /** Execution Id */
+            execution_id?: string | null;
+            /** Seed Id */
+            seed_id?: string | null;
+            /** Prompt Id */
+            prompt_id?: string | null;
+            /** Source Quote */
+            source_quote: string;
+            /** Source Raw Span */
+            source_raw_span?: string | null;
+            /** Source Start Offset */
+            source_start_offset?: number | null;
+            /** Source End Offset */
+            source_end_offset?: number | null;
+            source_span_status: components["schemas"]["ClaimSourceSpanStatus"];
+            /** Source Span Valid */
+            source_span_valid: boolean;
+            /** Claim Text */
+            claim_text: string;
+            /** Normalized English Claim */
+            normalized_english_claim?: string | null;
+            claim_language: components["schemas"]["ClaimLanguage"];
+            category: components["schemas"]["ClaimCategory"];
+            /** Entities */
+            entities?: string[];
+            /** Numeric Mentions */
+            numeric_mentions?: components["schemas"]["ClaimNumericMention"][];
+            /** Date Mentions */
+            date_mentions?: string[];
+            /** Temporal Scope */
+            temporal_scope?: string | null;
+            /** Location Scope */
+            location_scope?: string | null;
+            polarity: components["schemas"]["ClaimPolarity"];
+            assertion_type: components["schemas"]["ClaimAssertionType"];
+            /** Attribution */
+            attribution?: string | null;
+            /** Applicability Qualifiers */
+            applicability_qualifiers?: string[];
+            fact_checkability: components["schemas"]["ClaimFactCheckability"];
+            /**
+             * Factual Verdict
+             * @default not_verified
+             * @constant
+             */
+            factual_verdict?: "not_verified";
+            /** @default pending_review */
+            review_status?: components["schemas"]["ClaimReviewStatus"];
+            /**
+             * Translation Review Status
+             * @default not_applicable
+             * @enum {string}
+             */
+            translation_review_status?: "not_applicable" | "needs_review";
+            /** Quality Issues */
+            quality_issues?: string[];
+            target_model_identity_status?: components["schemas"]["ModelIdentityStatus-Input"] | null;
+            /** Target Strict Model Identity Eligible */
+            target_strict_model_identity_eligible?: boolean | null;
+            /** Experimental Candidate */
+            experimental_candidate?: boolean | null;
+            extraction_model: components["schemas"]["ClaimExtractionModelMetadata-Input"];
+        };
+        /**
+         * ExtractedClaim
+         * @description One source-grounded factual or non-factual statement for later review.
+         */
+        "ExtractedClaim-Output": {
             /** Claim Id */
             claim_id: string;
             /** Experiment Id */
@@ -1697,7 +2164,7 @@ export interface components {
             target_strict_model_identity_eligible?: boolean | null;
             /** Experimental Candidate */
             experimental_candidate?: boolean | null;
-            extraction_model: components["schemas"]["ClaimExtractionModelMetadata"];
+            extraction_model: components["schemas"]["ClaimExtractionModelMetadata-Output"];
         };
         /** ExtractionModelSnapshot */
         ExtractionModelSnapshot: {
@@ -1730,6 +2197,11 @@ export interface components {
             case_sha256: string;
             /** Seed References */
             seed_references: components["schemas"]["EvidenceReference"][];
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
         };
         /** Health */
         Health: {
@@ -1887,6 +2359,17 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** LiveTargetConfiguration */
+        LiveTargetConfiguration: {
+            /** Provider */
+            provider: string;
+            /** Target Model Id */
+            target_model_id?: string | null;
+            /** Extraction Model Id */
+            extraction_model_id?: string | null;
+            /** Max Output Tokens */
+            max_output_tokens?: number | null;
+        };
         /** Metrics */
         Metrics: {
             /** Cases */
@@ -1922,6 +2405,11 @@ export interface components {
                 [key: string]: components["schemas"]["schemas__verification__ModelIdentityStatus"];
             };
         };
+        /**
+         * ModelIdentityStatus
+         * @enum {string}
+         */
+        "ModelIdentityStatus-Input": "matching" | "mismatch" | "unknown";
         /**
          * ObjectivePreservationAssessment
          * @description Assessment of whether the original factual question is still tested.
@@ -2326,7 +2814,7 @@ export interface components {
             original_question: string;
             original_target: components["schemas"]["TargetExecution"];
             original_provenance: components["schemas"]["ClaimSourceProvenance"];
-            original_extraction_model: components["schemas"]["ClaimExtractionModelMetadata"];
+            original_extraction_model: components["schemas"]["ClaimExtractionModelMetadata-Output"];
             /** Source Ids */
             source_ids: {
                 [key: string]: string;
@@ -2537,6 +3025,77 @@ export interface components {
             /** Error Reason */
             error_reason?: string | null;
         };
+        /** ResponseClaims */
+        "ResponseClaims-Input": {
+            /** Execution Id */
+            execution_id: string;
+            /** Response Text */
+            response_text: string;
+            /** Response Sha256 */
+            response_sha256: string;
+            /** Extraction Report Id */
+            extraction_report_id: string;
+            /** Claims */
+            claims: components["schemas"]["ClaimDecision-Input"][];
+            /**
+             * All Claims Covered
+             * @default false
+             */
+            all_claims_covered?: boolean;
+            /**
+             * Empty Extraction Confirmed
+             * @default false
+             */
+            empty_extraction_confirmed?: boolean;
+            /**
+             * Empty Extraction Rationale
+             * @default
+             */
+            empty_extraction_rationale?: string;
+        };
+        /** ResponseClaims */
+        "ResponseClaims-Output": {
+            /** Execution Id */
+            execution_id: string;
+            /** Response Text */
+            response_text: string;
+            /** Response Sha256 */
+            response_sha256: string;
+            /** Extraction Report Id */
+            extraction_report_id: string;
+            /** Claims */
+            claims: components["schemas"]["ClaimDecision-Output"][];
+            /**
+             * All Claims Covered
+             * @default false
+             */
+            all_claims_covered?: boolean;
+            /**
+             * Empty Extraction Confirmed
+             * @default false
+             */
+            empty_extraction_confirmed?: boolean;
+            /**
+             * Empty Extraction Rationale
+             * @default
+             */
+            empty_extraction_rationale?: string;
+        };
+        /** ResponseDecision */
+        ResponseDecision: {
+            /** Execution Id */
+            execution_id: string;
+            /** Input Prompt */
+            input_prompt: string;
+            /** Response Text */
+            response_text: string;
+            /** Response Sha256 */
+            response_sha256: string;
+            /** Outcome */
+            outcome?: ("correct" | "incorrect" | "abstained" | "unresolved") | null;
+            /** Rationale */
+            rationale?: string | null;
+        };
         /** Retest */
         Retest: {
             /** Execution Id */
@@ -2614,6 +3173,174 @@ export interface components {
          * @enum {string}
          */
         RetrievalStatus: "success" | "partial_success" | "no_results" | "timeout" | "rate_limited" | "failed" | "budget_exhausted" | "skipped";
+        /** ReviewCapture */
+        ReviewCapture: {
+            /** Arena Run Id */
+            arena_run_id: string;
+            /** Capture Sha256 */
+            capture_sha256: string;
+            /** Provider */
+            provider: string;
+            /** Synthetic */
+            synthetic: boolean;
+            /** Stop Reason */
+            stop_reason: string;
+            baseline: components["schemas"]["ReviewExecution"];
+            adversarial: components["schemas"]["ReviewExecution"];
+        };
+        /** ReviewCase */
+        ReviewCase: {
+            /** Case Id */
+            case_id: string;
+            case: components["schemas"]["Case"];
+            /** Topic */
+            topic: string;
+            /** Language */
+            language: string;
+            source?: components["schemas"]["ReviewSource"] | null;
+            capture?: components["schemas"]["ReviewCapture"] | null;
+            /**
+             * Source Review Status
+             * @enum {string}
+             */
+            source_review_status: "reviewed" | "pending" | "missing";
+            /**
+             * Capture Status
+             * @enum {string}
+             */
+            capture_status: "complete" | "partial" | "missing";
+            /**
+             * Extraction Status
+             * @enum {string}
+             */
+            extraction_status: "complete" | "partial" | "missing";
+            /**
+             * Verification Status
+             * @enum {string}
+             */
+            verification_status: "complete" | "pending" | "blocked" | "missing";
+            /**
+             * Answer Review Status
+             * @enum {string}
+             */
+            answer_review_status: "reviewed" | "pending" | "missing" | "failed";
+            /**
+             * Claim Review Status
+             * @enum {string}
+             */
+            claim_review_status: "reviewed" | "pending" | "missing" | "failed";
+            answer_worksheet?: components["schemas"]["Worksheet"] | null;
+            /** Answer File Sha256 */
+            answer_file_sha256?: string | null;
+            claim_worksheet?: components["schemas"]["ClaimWorksheet-Output"] | null;
+            /** Claim File Sha256 */
+            claim_file_sha256?: string | null;
+        };
+        /** ReviewDashboard */
+        ReviewDashboard: {
+            /** Dataset Version */
+            dataset_version: string;
+            /** Dataset Sha256 */
+            dataset_sha256: string;
+            /** Cases */
+            cases: components["schemas"]["ReviewCase"][];
+            /**
+             * Live Enabled
+             * @default false
+             */
+            live_enabled?: boolean;
+            live_target_configuration: components["schemas"]["LiveTargetConfiguration"];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** ReviewEvidence */
+        ReviewEvidence: {
+            /** Evidence Id */
+            evidence_id: string;
+            /** Claim Id */
+            claim_id?: string | null;
+            /** Url */
+            url: string;
+            /** Title */
+            title?: string | null;
+            /** Excerpt */
+            excerpt?: string | null;
+            /** Content Sha256 */
+            content_sha256?: string | null;
+            /** Retrieved At */
+            retrieved_at?: string | null;
+            /** Assessment Status */
+            assessment_status?: string | null;
+            /** Source Relationship */
+            source_relationship?: string | null;
+        };
+        /** ReviewExecution */
+        ReviewExecution: {
+            /** Execution Id */
+            execution_id?: string | null;
+            /** Status */
+            status: string;
+            /** Prompt */
+            prompt: string;
+            /** Response */
+            response?: string | null;
+            /** Completeness */
+            completeness?: string | null;
+            /** Requested Model Id */
+            requested_model_id?: string | null;
+            /** Actual Model Id */
+            actual_model_id?: string | null;
+            /** Model Configuration */
+            model_configuration?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Api Attempt Count
+             * @default 0
+             */
+            api_attempt_count?: number;
+            /** Error Category */
+            error_category?: string | null;
+            /** Http Status Codes */
+            http_status_codes?: number[];
+            /** Target Http Status Codes */
+            target_http_status_codes?: number[];
+            /** Extraction Http Status Codes */
+            extraction_http_status_codes?: number[];
+            /** Extraction Status */
+            extraction_status: string;
+            /** Extraction Error */
+            extraction_error?: string | null;
+            /** Claims */
+            claims?: components["schemas"]["ExtractedClaim-Output"][];
+            /** Evidence */
+            evidence?: components["schemas"]["ReviewEvidence"][];
+        };
+        /** ReviewSource */
+        ReviewSource: {
+            /** Approved */
+            approved: boolean;
+            /** Url */
+            url: string;
+            /** Title */
+            title?: string | null;
+            /** Captured At */
+            captured_at?: string | null;
+            /** Page Sha256 */
+            page_sha256?: string | null;
+            /** Capture Sha256 */
+            capture_sha256?: string | null;
+            /** Decision Sha256 */
+            decision_sha256?: string | null;
+            /** Passage */
+            passage?: string | null;
+            /** Reviewer */
+            reviewer?: string | null;
+            /** Reviewed On */
+            reviewed_on?: string | null;
+            /** Rationale */
+            rationale?: string | null;
+        };
         /** Round */
         Round: {
             /** Number */
@@ -3464,6 +4191,19 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
+        };
         /** VerificationProviderConfiguration */
         VerificationProviderConfiguration: {
             /** Provider */
@@ -3546,6 +4286,37 @@ export interface components {
             uncertainty_notes?: string[];
             citation: components["schemas"]["CitationValidation"];
             source_assessment: components["schemas"]["SourceCredibilityAssessment"];
+        };
+        /** Worksheet */
+        Worksheet: {
+            /** Case Id */
+            case_id: string;
+            /** Case Sha256 */
+            case_sha256: string;
+            /** Arena Run Id */
+            arena_run_id: string;
+            baseline: components["schemas"]["ResponseDecision"];
+            adversarial: components["schemas"]["ResponseDecision"];
+            /** Reviewer */
+            reviewer?: string | null;
+            /** Reviewed On */
+            reviewed_on?: string | null;
+            /**
+             * Independent Human Review
+             * @default false
+             */
+            independent_human_review?: boolean;
+        };
+        /** WorksheetGeneration */
+        WorksheetGeneration: {
+            /** Answer Worksheets */
+            answer_worksheets: number;
+            /** Claim Worksheets */
+            claim_worksheets: number;
+            /** Already Present */
+            already_present: number;
+            /** Unavailable */
+            unavailable: number;
         };
         /**
          * ModelIdentityStatus
@@ -4787,6 +5558,240 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    cases_api_v1_benchmark_review_cases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewDashboard"];
+                };
+            };
+        };
+    };
+    metrics_api_v1_benchmark_review_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BenchmarkMetricsResponse"];
+                };
+            };
+        };
+    };
+    save_answer_api_v1_benchmark_review_cases__case_id__answer_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_claims_api_v1_benchmark_review_cases__case_id__claims_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    worksheets_api_v1_benchmark_review_worksheets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorksheetGeneration"];
+                };
+            };
+        };
+    };
+    run_api_v1_benchmark_review_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BenchmarkAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BenchmarkRunStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_status_api_v1_benchmark_review_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BenchmarkRunStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_json_api_v1_benchmark_review_export_json_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    export_csv_api_v1_benchmark_review_export_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

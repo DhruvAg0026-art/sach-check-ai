@@ -1455,3 +1455,52 @@ claim extraction, response-bound claim review import, and separate
 reviewed evidence verification. The original reports remain unchanged.
 The existing independent answer adjudication and strict scorer are still
 required; no real case is approved or scored by installing this workflow.
+
+### Local Benchmark Review dashboard
+
+The React workspace includes a separate **Review benchmark** navigation page
+backed by `/api/v1/benchmark-review`. It discovers the frozen 15-case dataset,
+approved source captures, matching arena captures, and existing answer/claim
+review worksheets from the ignored generated-artifact directories. It never
+replaces original captures or auto-creates independent labels. Worksheet
+saves are schema-validated, hash-checked against the file currently on disk,
+written atomically with a backup, and kept local. A completed independent
+review cannot be overwritten through this UI.
+
+The page shows capture, extraction, source, answer, claim, and verification
+status; side-by-side stored prompts/responses; source passages and evidence;
+editable schema-bound review decisions; and only the metrics supported by
+matched, independently reviewed data. A null result means the metric is not
+scorable, not zero. Target-model factual outcomes are shown separately from
+Sach-Check verification measurements. Captured model IDs/configuration and
+limitations are included in the report exports. Existing captures at different
+token limits remain distinct configurations and are not silently pooled as
+identical runs. The saved Groq `openai/gpt-oss-120b` captures include the
+earlier 1,024-token and newer 4,096-token output limits; the per-run values are
+preserved in the dashboard and exports.
+
+Offline worksheet generation and JSON/CSV/print exports do not call a model.
+Live Run pending cases and Resume failed cases are disabled by default; live
+execution requires both `API_ENABLE_LIVE=true` in the local ignored
+`backend/.env` and a separate confirmation in the page. A resumed partial case
+retains successful target responses and retries only missing/failed stages.
+The benchmark-only Groq HTTP 429 handling respects `Retry-After`, otherwise
+uses bounded exponential delay with jitter, and charges each request to the
+shared attempt budget. No model fallback is used.
+
+#### Launch locally (two PowerShell terminals)
+
+```powershell
+Set-Location D:\sach-check-ai\backend
+.\venv\Scripts\python.exe main.py
+```
+
+```powershell
+Set-Location D:\sach-check-ai\frontend
+npm.cmd run dev
+```
+
+Open the Vite URL printed in the second terminal (normally
+`http://localhost:5173`). Keep `API_ENABLE_LIVE=false` unless a specific live
+run has been approved with a fresh attempt and time budget. No live calls are
+needed to browse saved benchmark data, review worksheets, or export reports.

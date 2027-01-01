@@ -154,12 +154,13 @@ class ArenaClient(LLMClient):
         return result
 
 
-def live_client(ledger, stage, settings=None):
-    budget = ledger.requests(stage)
+def live_client(ledger, stage, settings=None, *, retry_rate_limits=False):
+    budget = ledger.requests(stage, cap=3 if retry_rate_limits else 1)
     settings = replace(settings or Settings.from_env(), gemini_fallback_model=None)
     settings = replace(settings, request_timeout_seconds=ledger.timeout(settings.request_timeout_seconds))
     if settings.provider == "groq":
-        return create_structured_client(settings, attempt_budget=budget, max_total_attempts=1)
+        return create_structured_client(settings, attempt_budget=budget,
+                                        max_total_attempts=3 if retry_rate_limits else 1)
     return ArenaClient(settings, attempt_budget=budget, max_total_attempts=1,
                      max_primary_attempts=1, base_delay_seconds=0, max_delay_seconds=0)
 

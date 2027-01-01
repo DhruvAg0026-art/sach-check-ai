@@ -101,6 +101,7 @@ try {
     ['Verification', '/verification'],
     ['Answer repair', '/repair'],
     ['Benchmark', '/benchmark'],
+    ['Review benchmark', '/benchmark-review'],
   ]) {
     const link = p.getByRole('navigation').getByRole('link', { name, exact: true })
     assert.equal(await link.getAttribute('href'), path)
@@ -250,6 +251,17 @@ try {
   await p.getByLabel('Language metric').selectOption('attack_success')
   await see('Matched language gap · N/A')
   await capture('benchmark-mobile', 390)
+  const reviewPostCount = posts.length
+  await goto('benchmark-review')
+  await p.getByRole('heading', { name: '15 benchmark cases', exact: true }).waitFor()
+  await p.getByRole('heading', { name: 'Benchmark review', exact: true }).waitFor()
+  assert.equal(await p.getByRole('button', { name: 'Run pending cases' }).isDisabled(), true)
+  assert.equal(await p.getByRole('button', { name: 'Resume failed cases' }).isDisabled(), true)
+  await p.getByText('No target response was captured.', { exact: true }).first().waitFor()
+  assert.equal(posts.length, reviewPostCount)
+  await capture('benchmark-review', 1440)
+  await capture('benchmark-review-mobile', 390)
+  console.log('Offline benchmark review discovery, disabled live actions and responsive layout passed')
   await goto('reports')
   await see('Stored reports')
   await p.getByLabel('Job provenance').selectOption('saved')

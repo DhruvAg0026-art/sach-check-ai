@@ -99,8 +99,10 @@ def check_verification(trace, cap):
 
 
 class Pipeline:
-    def __init__(self, seed, ledger, synthetic, *, stop_on_provider_error=False, verification_only=False):
+    def __init__(self, seed, ledger, synthetic, *, stop_on_provider_error=False,
+                 verification_only=False, retry_rate_limits=False):
         self.stop_on_provider_error = stop_on_provider_error
+        self.retry_rate_limits = retry_rate_limits
         self.seed, self.ledger, self.synthetic = seed, ledger, synthetic
         if not verification_only:
             self.settings = (TargetSettings(provider="mock", model="synthetic-target", max_attempts=1)
@@ -151,10 +153,13 @@ class Pipeline:
         else:
             settings = Settings.from_env()
             model = os.environ.get("CLAIM_EXTRACTION_MODEL", "").strip() or settings.model_id
-            client = live_client(self.ledger, "extraction", settings.with_model(model))
+            client = live_client(self.ledger, "extraction", settings.with_model(model),
+                                 retry_rate_limits=self.retry_rate_limits)
             budget = client.attempt_budget
             provider = GeminiClaimExtractionProvider(client, requested_model_id=model)
-        engine = ClaimExtractionEngine(provider, attempt_budget=budget, max_attempts_per_input=1)
+        engine = ClaimExtractionEngine(
+            provider, attempt_budget=budget,
+            max_attempts_per_input=3 if self.retry_rate_limits else 1)
         engine.extract_experiment(experiment)
         return engine.report
 

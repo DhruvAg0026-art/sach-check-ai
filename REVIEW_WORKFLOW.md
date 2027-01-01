@@ -289,3 +289,47 @@ report 15/15 correctness merely because coverage is 15/15.
 - All review files and reports contain private evidence and actual model
   responses. Do not commit them or publish them without authorized review.
   Offline transport tests are not actual empirical benchmark measurements.
+
+## Local Benchmark Review dashboard
+
+The web workspace adds a **Review benchmark** page for these saved artifacts.
+It reads the reviewed dataset and matching source/capture fingerprints, then
+loads the existing whole-answer and claim worksheets without rewriting them.
+Unsaved edits stay in browser memory; saves use the existing worksheet schemas,
+expected on-disk SHA-256, atomic replacement and a timestamped backup. The
+backend rejects changed prompt/response identity, stale saves, unknown evidence
+IDs, inconsistent claim-review flags and attempts to overwrite a finalized
+independent review. The dashboard does not invent a verdict or set independent
+review confirmation on behalf of a person.
+
+From the repository root, start the backend and frontend in separate PowerShell
+terminals:
+
+```powershell
+Set-Location D:\sach-check-ai\backend
+.\venv\Scripts\python.exe main.py
+```
+
+```powershell
+Set-Location D:\sach-check-ai\frontend
+npm.cmd run dev
+```
+
+Open the Vite URL (normally `http://localhost:5173`) and select **Review
+benchmark**. Worksheet generation, saved-report browsing and exports do not
+make model calls. Live Run pending cases and Resume failed cases require both
+`API_ENABLE_LIVE=true` in the local ignored `backend/.env` and a separate
+in-page confirmation. Keep live mode disabled unless an exact case set and a
+fresh request/time budget are explicitly authorized. Resuming a partial capture
+preserves successful target responses and retries only missing or failed
+stages; the visible run progress includes cumulative case attempts, API
+attempts and sanitized diagnostics. The dashboard does not silently fall back
+to another provider.
+
+The metrics/export view keeps target-model factual outcomes separate from
+Sach-Check verification measurements, includes null denominators and
+unscorable cases, and records the model configuration for each capture. Saved
+Groq `openai/gpt-oss-120b` runs include both the earlier 1,024-token and newer
+4,096-token output limits. These configurations remain distinct in analysis;
+source/review coverage, sample size and known measurement limitations appear
+in the report.

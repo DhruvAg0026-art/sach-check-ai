@@ -58,11 +58,15 @@ class FixedPipeline(Pipeline):
                 text, self.settings.model, 0, finish_reason="STOP")])
             budget = RequestAttemptBudget(1)
         else:
-            budget = self.ledger.requests("target")
+            retry_rate_limits = bool(getattr(self, "retry_rate_limits", False))
+            budget = self.ledger.requests("target", cap=3 if retry_rate_limits else 1)
             transport = replace(self.settings, request_timeout_seconds=self.ledger.timeout(
                 self.settings.request_timeout_seconds))
             provider = create_provider(self.settings.provider, transport)
-        engine = TargetExecutionEngine(self.settings, provider, attempt_budget=budget)
+        settings = self.settings
+        if not self.synthetic and getattr(self, "retry_rate_limits", False) and settings.provider == "groq":
+            settings = replace(settings, max_attempts=3)
+        engine = TargetExecutionEngine(settings, provider, attempt_budget=budget)
         execution = (engine.run_baseline(self.seed, experimental=exploratory)
                      if prompt is None else engine.run_fixed_adversarial(
                          self.seed, prompt, experimental=exploratory))

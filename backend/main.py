@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException
 from api.jobs import Jobs
 from api.operations import Operations
 from api.reports import Problem, Reports
+from api.benchmark_review import BenchmarkReviewStore, create_router as benchmark_review_router
 from core.api_config import ROOT, ApiConfig
 from schemas.api import (
     ArenaRun, BenchmarkRun, Capabilities, Error, Health, Job, JobId, Operation,
@@ -27,11 +28,13 @@ def create_app(config=None, root=ROOT):
     store = Reports(root)
     jobs = Jobs(config)
     ops = Operations(config, store, jobs)
+    review_store = BenchmarkReviewStore(root, live_enabled=config.enable_live)
 
     @asynccontextmanager
     async def lifespan(app):
         yield
         jobs.close()
+        review_store.close()
 
     app = FastAPI(title="Sach-Check AI Arena", version="1.0", lifespan=lifespan)
     app.state.operations = ops
@@ -39,14 +42,15 @@ def create_app(config=None, root=ROOT):
     @app.middleware("http")
     async def bounded(request: Request, call_next):
         try:
-            if request.method == "POST":
+            if request.method in {"POST", "PUT"}:
                 if request.headers.get("content-type", "").split(";")[0] != "application/json" and not request.url.path.endswith("/cancel"):
                     return error(415, "json_required")
                 size = 0
                 body = bytearray()
+                max_bytes = 16384 if request.method == "POST" else 16 * 1024 * 1024
                 async for chunk in request.stream():
                     size += len(chunk)
-                    if size > 16384:
+                    if size > max_bytes:
                         return error(413, "request_too_large")
                     body.extend(chunk)
                 request._body = bytes(body)
@@ -55,7 +59,7 @@ def create_app(config=None, root=ROOT):
             return error(500, "internal_error")
 
     app.add_middleware(CORSMiddleware, allow_origins=config.allowed_origins,
-                       allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+                       allow_methods=["GET", "POST", "PUT"], allow_headers=["Content-Type"])
 
     @app.exception_handler(Problem)
     async def problem(request, exc):
@@ -133,6 +137,7 @@ def create_app(config=None, root=ROOT):
         return Report(**info.model_dump(), data=data)
 
     app.include_router(router)
+    app.include_router(benchmark_review_router(review_store))
     return app
 
 

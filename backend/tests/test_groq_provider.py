@@ -78,3 +78,30 @@ def test_target_preserves_response_and_reported_identity(monkeypatch):
         provider.generate(request, attempt_budget=budget, max_attempts=5)
     assert len(requests) == 1
     assert json.loads(requests[0].content)["messages"] == [{"role": "user", "content": "prompt"}]
+
+
+def test_structured_429_retries_respect_retry_after_and_count_each_attempt(monkeypatch):
+    replies = [
+        httpx.Response(429, json={"message": "rate limited"}),
+        httpx.Response(429, headers={"Retry-After": "2"}, json={"message": "rate limited"}),
+        httpx.Response(200, json={"model": "fixture-model", "choices": [
+            {"message": {"content": '{"value":7}'}, "finish_reason": "stop"}]}),
+    ]
+    requests = []
+    original = httpx.Client
+
+    def handler(request):
+        requests.append(request)
+        return replies.pop(0)
+
+    monkeypatch.setattr("providers.groq_provider.httpx.Client",
+                        lambda **kw: original(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr("providers.groq_provider.random.uniform", lambda low, high: high)
+    waits = []
+    budget = RequestAttemptBudget(3)
+    client = create_structured_client(settings(), attempt_budget=budget, max_total_attempts=3,
+                                      sleep=waits.append)
+    result = client.generate_structured("test", Draft)
+    assert result.response.value == 7
+    assert result.attempt_count == budget.attempts_used == len(requests) == 3
+    assert waits == [0.5, 2.0]

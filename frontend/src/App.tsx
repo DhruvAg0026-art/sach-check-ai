@@ -17,6 +17,7 @@ import {
   PanelLeft,
   Pause,
   Play,
+  ClipboardCheck,
 } from 'lucide-react'
 import { api, useCaps, useSeeds, useJobs, useReports } from './api'
 import { State, Tag, Title, JobRows, ReportRows, ordered, names, icons, words } from './common'
@@ -24,6 +25,7 @@ import { Experiment, JobPage } from './Experiment'
 import { ReportPage } from './Results'
 import { Aurora, BlurText, AnimatedContent, SpotlightCard } from './Motion'
 import { OverviewLaunch, PipelineOverview } from './OverviewLaunch'
+import { BenchmarkReview } from './BenchmarkReview'
 const links = [
   { to: '/', label: 'Overview', Icon: LayoutDashboard },
   ...Object.entries(names).map(([key, label]) => ({
@@ -31,6 +33,7 @@ const links = [
     label,
     Icon: icons[key as keyof typeof icons],
   })),
+  { to: '/benchmark-review', label: 'Review benchmark', Icon: ClipboardCheck },
   { to: '/reports', label: 'History', Icon: History },
   { to: '/settings', label: 'Settings', Icon: Settings },
 ]
@@ -70,7 +73,7 @@ export function App() {
   const health = useHealth()
   const client = useQueryClient()
   const { pathname } = useLocation()
-  const current = links.find((l) => l.to === pathname || (l.to !== '/' && pathname.startsWith(l.to + '/'))) || links[5]
+  const current = links.find((l) => l.to === pathname || (l.to !== '/' && pathname.startsWith(l.to + '/'))) ?? links[0]
   useEffect(() => {
     localStorage.setItem('sidebar', collapsed ? 'collapsed' : 'expanded')
   }, [collapsed])
@@ -204,6 +207,7 @@ export function App() {
               <Route key={k} path={'/' + k} element={<Experiment key={k} kind={k} />} />
             ))}
             <Route path="/reports" element={<HistoryPage />} />
+            <Route path="/benchmark-review" element={<BenchmarkReview />} />
             <Route path="/reports/:id" element={<ReportPage />} />
             <Route path="/jobs/:id" element={<JobPage />} />
             <Route path="/settings" element={<Preferences theme={theme} toggle={toggle} motion={motion} toggleMotion={toggleMotion} />} />

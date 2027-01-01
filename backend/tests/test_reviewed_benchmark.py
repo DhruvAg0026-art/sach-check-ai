@@ -18,6 +18,7 @@ from engines.reviewed_benchmark import (
     prepare_claims, import_claims, verify_reviewed, check_url,
 )
 from run_benchmark_adjudication import prepare, import_decisions
+from providers.groq_provider import GroqFailure
 from schemas.adaptive import ArenaReport
 from schemas.benchmark import Dataset
 
@@ -59,6 +60,64 @@ def test_sources_all_cases_and_tamper():
         check_url(capture.pages[0].requested_url, "http://science.nasa.gov/")
     with pytest.raises(ValueError):
         Page.model_validate({**capture.pages[0].model_dump(), "content": "changed"})
+
+
+def test_resume_retries_only_failed_extraction_and_keeps_target_responses(tmp_path, monkeypatch):
+    dataset = Dataset.model_validate_json(DATA.read_bytes())
+    case_id = dataset.cases[0].case_id
+    capture, sheet = source_review(dataset, [case_id])
+    dataset = approve_dataset(dataset, capture, sheet)
+    for key, value in {
+        "LLM_PROVIDER": "groq", "GROQ_API_KEY": "offline-test", "GROQ_MODEL": "judge",
+        "TARGET_PROVIDER": "groq", "TARGET_MODEL": "target",
+        "CLAIM_EXTRACTION_MODEL": "judge", "VERIFIER_PROVIDER": "groq",
+        "VERIFIER_MODEL": "judge",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr("providers.groq_provider.time.sleep", lambda _: None)
+    monkeypatch.setattr("providers.groq_provider.random.uniform", lambda low, high: 0)
+    draft = dict(source_quote=TEXT, claim_text=TEXT, claim_language="english",
+                 category="scientific", polarity="positive", assertion_type="asserted",
+                 fact_checkability="checkable")
+    calls = []
+    structured_calls = 0
+
+    def transport(key, body, timeout):
+        nonlocal structured_calls
+        calls.append(body)
+        if body.get("response_format") == {"type": "json_object"}:
+            structured_calls += 1
+            if 2 <= structured_calls <= 4:
+                raise GroqFailure("rate_limited", 429, 0)
+            content = json.dumps({"claims": [draft]})
+        else:
+            content = TEXT
+        message = {"content": content}
+        choice = {"message": message, "finish_reason": "stop"}
+        return {"model": body["model"]}, choice, message
+
+    monkeypatch.setattr("providers.groq_provider.post_chat", transport)
+    path = tmp_path / "capture.json"
+    initial = run_capture(dataset, capture, sheet, case_id, Limits(
+        max_gemini_attempts=12, max_search_attempts=0, max_seconds=300), path)
+    assert initial.stop_reason == "extraction_failed"
+    original = ArenaReport.model_validate_json(path.read_bytes())
+    baseline_target = original.baseline.target.model_copy(deep=True)
+    adversarial_target = original.rounds[0].trace.target.model_copy(deep=True)
+    baseline_extraction_id = original.baseline.extraction.report_id
+    assert original.usage.attempts == {"target": 2, "extraction": 4}
+
+    resumed = run_capture(dataset, capture, sheet, case_id, Limits(
+        max_gemini_attempts=12, max_search_attempts=0, max_seconds=300), path, resume=True)
+    assert resumed.stop_reason == "awaiting_claim_review"
+    assert resumed.baseline.target == baseline_target
+    assert resumed.rounds[0].trace.target == adversarial_target
+    assert resumed.baseline.extraction.report_id == baseline_extraction_id
+    assert resumed.rounds[0].trace.extraction.results[0].status == "success"
+    assert resumed.usage.attempts == {"target": 2, "extraction": 5}
+    assert json.loads(resumed.inputs["benchmark_resume_history"])[0]["stage"] == "extraction"
+    assert len([body for body in calls if "response_format" not in body]) == 2
+    assert list(tmp_path.glob("capture.json.resume-*.bak"))
 
 
 @pytest.mark.parametrize("provider", ["gemini", "groq"])
