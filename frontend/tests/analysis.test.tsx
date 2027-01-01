@@ -276,12 +276,20 @@ test('fixed benchmark timeline distinguishes frozen input from generated candida
 
 test('job stage history preserves repeated stages and never reports future work as done', () => {
   const current = { ...job('mock', 1, 'running'), completed_stages: ['baseline_target', 'extraction', 'search', 'extraction'], stage: 'verification' }
-  const { rerender } = render(<JobProgress job={current} />)
+  const { rerender, container } = render(<JobProgress job={current} />)
   expect(screen.getAllByText('Claim extraction')).toHaveLength(2)
   expect(screen.getByText('In progress')).toBeTruthy()
   expect(screen.queryByText('Source assessment')).toBeNull()
+  expect(container.querySelectorAll('.status-mark[data-state="recorded"]')).toHaveLength(4)
+  expect(container.querySelectorAll('.status-mark[data-state="running"][aria-hidden="true"]')).toHaveLength(1)
+  expect(screen.queryByRole('progressbar')).toBeNull()
   rerender(<JobProgress job={current} unavailable />)
   expect(screen.getByText('Last reported stage')).toBeTruthy()
+  expect(container.querySelectorAll('.status-mark[data-state="paused"]')).toHaveLength(1)
+  expect(container.querySelectorAll('.status-mark[data-state="running"]')).toHaveLength(0)
+  rerender(<JobProgress job={{ ...current, status: 'cancelling' }} />)
+  expect(screen.getByText('Stopping')).toBeTruthy()
+  expect(container.querySelectorAll('.status-mark[data-state="paused"]')).toHaveLength(1)
   rerender(<JobProgress job={{ ...current, status: 'partial', stage: null }} />)
   expect(screen.queryByText('Verification')).toBeNull()
   expect(screen.queryByText('In progress')).toBeNull()

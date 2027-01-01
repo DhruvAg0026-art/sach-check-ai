@@ -9,6 +9,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import type { Operation, Info, Job } from './api'
+import { StatusMark } from './StatusMark'
 export const names = {
   arena: 'AI Arena',
   verification: 'Verification',
@@ -63,7 +64,7 @@ export function State({
         </button>
       </div>
     )
-  return q.isPending ? <p role="status">Loading…</p> : null
+  return q.isPending ? <p className="loading-state" role="status"><StatusMark state="running" /> Loading…</p> : null
 }
 export function RowIcon({ kind }: { kind: Operation }) {
   const Icon = icons[kind]

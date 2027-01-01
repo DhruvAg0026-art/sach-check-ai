@@ -103,6 +103,31 @@ test('overview omits redundant workflows while preserving navigation and dashboa
   }
   expect(posts()).toHaveLength(0)
 })
+test('mobile navigation traps keyboard focus and restores it when dismissed', async () => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({
+    matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  })))
+  open('/')
+  await screen.findByText('Backend online')
+  const trigger = screen.getByRole('button', { name: 'Open navigation' })
+  const previousOverflow = document.body.style.overflow
+  trigger.focus()
+  fireEvent.click(trigger)
+  expect(screen.getByRole('dialog', { name: 'Navigation menu' })).toBeTruthy()
+  const close = screen.getByRole('button', { name: 'Close menu' })
+  const last = screen.getByRole('link', { name: 'Settings' })
+  expect(document.activeElement).toBe(close)
+  expect(document.body.style.overflow).toBe('hidden')
+  fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
+  expect(document.activeElement).toBe(last)
+  fireEvent.keyDown(last, { key: 'Tab' })
+  expect(document.activeElement).toBe(close)
+  fireEvent.keyDown(close, { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.body.style.overflow).toBe(previousOverflow)
+  await waitFor(() => expect(document.activeElement).toBe(trigger))
+  expect(posts()).toHaveLength(0)
+})
 test('category and multilingual mock request, duplicate disabled', async () => {
   open()
   const button = await screen.findByText('Start experiment')

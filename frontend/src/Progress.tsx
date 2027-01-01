@@ -1,7 +1,8 @@
-import { Check, CircleDashed, Clock3, FileSearch, MessageSquare, Search, ShieldCheck } from 'lucide-react'
+import { CircleDashed, FileSearch, MessageSquare, Search, ShieldCheck } from 'lucide-react'
 import { terminal } from './api'
 import type { Job, S } from './api'
 import { words } from './common'
+import { StatusMark } from './StatusMark'
 
 const stageNames: Record<string, string> = {
   baseline_target: 'Baseline target',
@@ -37,13 +38,13 @@ export function JobProgress({ job, unavailable = false }: { job: Job; unavailabl
         <ol className="stage-events">
           {history.map((stage, i) => (
             <li key={i} className="stage-recorded">
-              <Check aria-hidden="true" />
+              <StatusMark state="recorded" />
               <div><strong>{stageName(stage)}</strong><small>Stage recorded</small></div>
             </li>
           ))}
           {current && (
             <li className="stage-current" aria-current="step">
-              <Clock3 aria-hidden="true" />
+              <StatusMark state={unavailable || job.status === "cancelling" ? "paused" : "running"} />
               <div>
                 <strong>{stageName(current)}</strong>
                 <small>{unavailable ? 'Last reported stage' : job.status === 'cancelling' ? 'Stopping' : 'In progress'}</small>
