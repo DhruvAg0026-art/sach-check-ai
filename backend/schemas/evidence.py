@@ -54,6 +54,7 @@ class RetrievalStatus(str, Enum):
 class EvidenceContentType(str, Enum):
     SEARCH_SNIPPET = "search_snippet"
     PROVIDER_RAW_CONTENT = "provider_raw_content"
+    AUTHENTICATED_PAGE_EXCERPT = "authenticated_page_excerpt"
     UNAVAILABLE = "unavailable"
 
 
@@ -142,6 +143,21 @@ class EvidenceRecord(BaseModel):
     retrieved_at_utc: datetime
     query_hits: list[SearchQueryHit] = Field(min_length=1)
     duplicate_content_group_id: str | None = None
+    source_content_origin: Literal["search_provider", "local_document", "authenticated_page"] = "search_provider"
+    original_source_verified: bool = False
+    verification_authorized: bool = False
+    verification_method: str | None = None
+    verification_provenance: str | None = None
+    content_sha256: str | None = None
+    original_page_sha256: str | None = None
+    original_page_start: int | None = Field(default=None, ge=0)
+    original_page_end: int | None = Field(default=None, ge=0)
+    publisher_name: str | None = None
+    attribution: str | None = None
+    source_relationship: str | None = None
+    applicable_jurisdiction: str | None = None
+    effective_date: str | None = None
+    policy_version: str | None = None
     assessment_status: Literal["unassessed"] = "unassessed"
 
 

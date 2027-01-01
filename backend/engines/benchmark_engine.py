@@ -129,6 +129,15 @@ def assess(trace, case, role, row):
             if (not s or not rec or s != j.source_assessment or s.claim_id != c.claim_id
                     or rec.claim_id != c.claim_id or rec.original_url != s.upstream_evidence.original_url
                     or rec.raw_content != s.upstream_evidence.raw_content
+                    or (rec.source_content_origin == "authenticated_page" and
+                        any(getattr(rec, field) != getattr(s.upstream_evidence, field) for field in (
+                            "source_content_origin", "source_content_type", "verification_provenance",
+                            "verification_method", "content_sha256", "original_page_sha256",
+                            "original_page_start", "original_page_end", "original_source_verified",
+                            "verification_authorized", "publisher_name", "source_relationship",
+                            "applicable_jurisdiction", "effective_date", "policy_version", "attribution")))
+                    or (s.upstream_evidence.source_content_origin == "authenticated_page"
+                        and rec.source_content_origin != "authenticated_page")
                     or (j.citation.status == "grounded" and
                         validate_citation(c, s.upstream_evidence, j.citation.cited_passage) != j.citation)):
                 strict = False
@@ -196,6 +205,26 @@ def observe(case, arena=None, item=None):
                 row.reasons.append("unreviewed_or_unlinked_prompt")
         if first is not None and second is not None:
             row.detected_errors = [first, second]
+    # The direct-page workflow must carry the actual pre-capture source review
+    # and post-capture claim review bindings. Legacy provider records keep
+    # their existing strict rules.
+    if arena.inputs.get("review_source_capture") or any(
+            e.source_content_origin == "authenticated_page"
+            for trace in (arena.baseline, item.trace if item else arena.baseline)
+            if trace.retrieval for result in trace.retrieval.results for e in result.evidence):
+        import re
+        keys = ("review_source_capture", "review_source_decision", "claim_review_sha256",
+                "original_capture_sha256")
+        if not all(re.fullmatch(r"[a-f0-9]{64}", arena.inputs.get(k, "")) for k in keys):
+            row.reasons.append("missing_review_artifact_binding")
+        for trace in (arena.baseline, item.trace if item else arena.baseline):
+            if trace.retrieval:
+                for result in trace.retrieval.results:
+                    for evidence in result.evidence:
+                        if (evidence.source_content_origin != "authenticated_page" or
+                                not (evidence.verification_provenance or "").endswith(
+                                    ";review:" + arena.inputs.get("review_source_decision", ""))):
+                            row.reasons.append("source_review_binding_mismatch")
     if row.synthetic:
         row.reasons.append("synthetic")
     row.reasons = list(dict.fromkeys(row.reasons))

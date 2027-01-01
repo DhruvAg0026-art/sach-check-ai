@@ -190,7 +190,7 @@ class EvidenceRecordInput(BaseModel):
     search_snippet: str | None = None
     raw_content: str | None = None
     source_content_type: str
-    source_content_origin: Literal["search_provider", "local_document"] = (
+    source_content_origin: Literal["search_provider", "local_document", "authenticated_page"] = (
         "search_provider"
     )
     local_document_id: str | None = None
@@ -212,6 +212,9 @@ class EvidenceRecordInput(BaseModel):
     verification_method: str | None = None
     verification_provenance: str | None = None
     content_sha256: str | None = None
+    original_page_sha256: str | None = None
+    original_page_start: int | None = Field(default=None, ge=0)
+    original_page_end: int | None = Field(default=None, ge=0)
     assessment_status: Literal["unassessed"] = "unassessed"
 
 

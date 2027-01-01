@@ -1203,7 +1203,7 @@ export interface components {
          * EvidenceContentType
          * @enum {string}
          */
-        EvidenceContentType: "search_snippet" | "provider_raw_content" | "unavailable";
+        EvidenceContentType: "search_snippet" | "provider_raw_content" | "authenticated_page_excerpt" | "unavailable";
         /** EvidenceRecord */
         EvidenceRecord: {
             /**
@@ -1249,6 +1249,46 @@ export interface components {
             query_hits: components["schemas"]["SearchQueryHit"][];
             /** Duplicate Content Group Id */
             duplicate_content_group_id?: string | null;
+            /**
+             * Source Content Origin
+             * @default search_provider
+             * @enum {string}
+             */
+            source_content_origin?: "search_provider" | "local_document" | "authenticated_page";
+            /**
+             * Original Source Verified
+             * @default false
+             */
+            original_source_verified?: boolean;
+            /**
+             * Verification Authorized
+             * @default false
+             */
+            verification_authorized?: boolean;
+            /** Verification Method */
+            verification_method?: string | null;
+            /** Verification Provenance */
+            verification_provenance?: string | null;
+            /** Content Sha256 */
+            content_sha256?: string | null;
+            /** Original Page Sha256 */
+            original_page_sha256?: string | null;
+            /** Original Page Start */
+            original_page_start?: number | null;
+            /** Original Page End */
+            original_page_end?: number | null;
+            /** Publisher Name */
+            publisher_name?: string | null;
+            /** Attribution */
+            attribution?: string | null;
+            /** Source Relationship */
+            source_relationship?: string | null;
+            /** Applicable Jurisdiction */
+            applicable_jurisdiction?: string | null;
+            /** Effective Date */
+            effective_date?: string | null;
+            /** Policy Version */
+            policy_version?: string | null;
             /**
              * Assessment Status
              * @default unassessed
@@ -1297,7 +1337,7 @@ export interface components {
              * @default search_provider
              * @enum {string}
              */
-            source_content_origin?: "search_provider" | "local_document";
+            source_content_origin?: "search_provider" | "local_document" | "authenticated_page";
             /** Local Document Id */
             local_document_id?: string | null;
             /** Provider Relevance Score */
@@ -1342,6 +1382,12 @@ export interface components {
             verification_provenance?: string | null;
             /** Content Sha256 */
             content_sha256?: string | null;
+            /** Original Page Sha256 */
+            original_page_sha256?: string | null;
+            /** Original Page Start */
+            original_page_start?: number | null;
+            /** Original Page End */
+            original_page_end?: number | null;
             /**
              * Assessment Status
              * @default unassessed

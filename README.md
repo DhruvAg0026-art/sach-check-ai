@@ -1445,3 +1445,13 @@ blocked, plus 40 original frontend test bodies using a compatibility harness
 requires the actual Windows or CI environment; no claim of a successful native
 run is made. A fresh fixed Hindi mock case and saved benchmark produced 0/15
 strict eligible pairs and zero external attempts.
+
+### Staged primary-source and claim review
+
+Use [REVIEW_WORKFLOW.md](REVIEW_WORKFLOW.md) for the additive
+`backend/run_reviewed_benchmark.py` workflow: bounded direct HTTPS source
+capture, explicit human source approvals, exact paired live capture with
+claim extraction, response-bound claim review import, and separate
+reviewed evidence verification. The original reports remain unchanged.
+The existing independent answer adjudication and strict scorer are still
+required; no real case is approved or scored by installing this workflow.

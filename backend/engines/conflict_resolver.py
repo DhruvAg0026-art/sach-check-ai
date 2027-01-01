@@ -268,6 +268,33 @@ def provisional_verdict(
     return ProvisionalVerdict.UNVERIFIABLE
 
 
+def valid_authenticated_excerpt(evidence) -> bool:
+    """Direct-source excerpts require their own provenance and integrity checks."""
+    from hashlib import sha256
+    import re
+    from urllib.parse import urlsplit
+    page_hash = evidence.original_page_sha256 or ""
+    start, end = evidence.original_page_start, evidence.original_page_end
+    text = evidence.raw_content or ""
+    try:
+        url = urlsplit(evidence.original_url)
+        safe_url = (url.scheme == "https" and bool(url.hostname)
+                    and not url.username and not url.password and url.port in (None, 443))
+    except ValueError:
+        return False
+    return bool(
+        evidence.source_content_origin == "authenticated_page"
+        and evidence.source_content_type == "authenticated_page_excerpt"
+        and evidence.search_provider == "authenticated_primary_page"
+        and evidence.verification_method == "tls_direct_human_review_v1"
+        and re.fullmatch(r"capture:[a-f0-9]{64};review:[a-f0-9]{64}", evidence.verification_provenance or "")
+        and re.fullmatch(r"[a-f0-9]{64}", page_hash)
+        and evidence.content_sha256 == sha256(text.encode("utf-8")).hexdigest()
+        and start is not None and end is not None and end - start == len(text)
+        and text.strip() and safe_url
+    )
+
+
 def strict_quality_gate(
     judgments: Sequence[VerifiedEvidenceJudgment],
     *,
@@ -328,7 +355,8 @@ def strict_quality_gate(
             and evidence.verification_method
             and evidence.verification_provenance
             and evidence.raw_content
-            and evidence.source_content_origin == "search_provider"
+            and (evidence.source_content_origin == "search_provider"
+                 or valid_authenticated_excerpt(evidence))
         ):
             reasons.append(
                 f"{item.evidence_id}: authorized original-source provenance is incomplete."
