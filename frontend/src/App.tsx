@@ -15,11 +15,15 @@ import {
   BookOpen,
   ArrowRight,
   PanelLeft,
+  Pause,
+  Play,
 } from 'lucide-react'
 import { api, useCaps, useSeeds, useJobs, useReports } from './api'
 import { State, Tag, Title, JobRows, ReportRows, ordered, names, icons, words } from './common'
 import { Experiment, JobPage } from './Experiment'
 import { ReportPage } from './Results'
+import { Aurora, BlurText, AnimatedContent, SpotlightCard } from './Motion'
+import { OverviewLaunch, PipelineOverview } from './OverviewLaunch'
 const links = [
   { to: '/', label: 'Overview', Icon: LayoutDashboard },
   ...Object.entries(names).map(([key, label]) => ({
@@ -36,6 +40,7 @@ function useHealth() {
 export function App() {
   const [theme, setTheme] = useState(localStorage.getItem('theme') === 'light' ? 'light' : 'dark')
   const [menu, setMenu] = useState(false)
+  const [motion, setMotion] = useState(() => localStorage.getItem('sach-motion') !== 'off')
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar') === 'collapsed')
   const navigation = useRef<HTMLElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -77,9 +82,12 @@ export function App() {
     window.scrollTo(0, 0)
     document.title = current.label + ' · Sach-Check'
   }, [pathname, current])
+  useEffect(() => { localStorage.setItem('sach-motion', motion ? 'on' : 'off') }, [motion])
+  const toggleMotion = () => setMotion((value) => !value)
   const toggle = () => setTheme(theme === 'dark' ? 'light' : 'dark')
   return (
     <div
+      data-motion={motion ? 'on' : 'off'}
       className={'shell' + (menu ? ' opened' : '') + (collapsed ? ' sidebar-collapsed' : '')}
       onKeyDown={(e) => {
         if (!menu) return
@@ -108,7 +116,7 @@ export function App() {
       )}
       <aside id="workspace-navigation" ref={navigation} role={menu ? "dialog" : undefined} aria-modal={menu || undefined} aria-label={menu ? "Navigation menu" : undefined}>
         <div className="brand">
-          <svg
+          <div className="brand-mark"><svg
             viewBox="0 0 36 40"
             width="34"
             aria-hidden="true"
@@ -119,7 +127,7 @@ export function App() {
           >
             <path d="M18 2 33 10.5V28L18 37 3 28V10.5Z" />
             <path d="m10 19 6 6 11-12" />
-          </svg>
+          </svg></div>
           <div className="brand-copy">
             Sach-Check<small>AI Arena</small>
           </div>
@@ -190,23 +198,31 @@ export function App() {
               .
             </div>
           )}
-          <Routes>
-            <Route path="/" element={<Overview />} />
+          <AnimatedContent key={pathname}><Routes>
+            <Route path="/" element={<Overview motion={motion} toggleMotion={toggleMotion} />} />
             {(Object.keys(names) as (keyof typeof names)[]).map((k) => (
               <Route key={k} path={'/' + k} element={<Experiment key={k} kind={k} />} />
             ))}
             <Route path="/reports" element={<HistoryPage />} />
             <Route path="/reports/:id" element={<ReportPage />} />
             <Route path="/jobs/:id" element={<JobPage />} />
-            <Route path="/settings" element={<Preferences theme={theme} toggle={toggle} />} />
+            <Route path="/settings" element={<Preferences theme={theme} toggle={toggle} motion={motion} toggleMotion={toggleMotion} />} />
             <Route path="*" element={<Link to="/">Return to overview</Link>} />
-          </Routes>
+          </Routes></AnimatedContent>
         </main>
+        <div className="mobile-dock" role="group" aria-label="Quick navigation">
+          {[links[0], links[1], links[4]].map(({ to, label, Icon }) => (
+            <NavLink key={to} to={to} end={to === '/'} aria-label={'Quick: ' + label}>
+              <Icon aria-hidden="true" /><span>{label}</span>
+            </NavLink>
+          ))}
+          <NavLink to="/reports" aria-label="Quick: History"><History aria-hidden="true" /><span>History</span></NavLink>
+        </div>
       </div>
     </div>
   )
 }
-function Overview() {
+function Overview({ motion, toggleMotion }: { motion: boolean; toggleMotion: () => void }) {
   const caps = useCaps(),
     seeds = useSeeds(),
     jobs = useJobs(),
@@ -214,33 +230,36 @@ function Overview() {
   const items = jobs.data ?? []
   return (
     <>
-      <section className="hero">
+      <section className="hero motion-hero">
+        <Aurora />
         <div className="hero-copy">
-          <h1>Evaluation workspace</h1>
-          <p>Challenge model answers and inspect the evidence behind each claim.</p>
+          <h1><BlurText>Challenge. Verify.</BlurText><br />{' '}<BlurText className="trust-title">Build trust.</BlurText></h1>
+          <p>Evaluate AI answers against real-world evidence.</p>
         </div>
         <div className="hero-actions">
           <Link className="primary" to="/arena">
             Open AI Arena <ArrowRight aria-hidden="true" />
           </Link>
-          <Link className="hero-report" to="/reports">
-            Open reports
-          </Link>
+          <Link className="hero-report" to="/reports">Open reports</Link>
+          <button type="button" className="icon motion-toggle" aria-label={motion ? 'Pause motion' : 'Resume motion'}
+            title={motion ? 'Pause motion' : 'Resume motion'} onClick={toggleMotion}>
+            {motion ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+          </button>
         </div>
       </section>
-      <Dashboard jobs={jobs.data} items={reports.data} />
-      <div className="cols">
+      <div className="overview-launch reveal-launch"><OverviewLaunch caps={caps.data} /><PipelineOverview /></div>
+      <Dashboard jobs={jobs.data} items={reports.data} recent={
+        <SpotlightCard className="recent-activity">
+          <div className="spread">
+            <h2>Recent jobs</h2>
+            <Link className="link" to="/reports">View history <ArrowRight /></Link>
+          </div>
+          <State q={jobs} />
+          {jobs.data && <JobRows items={items.slice(0, 4)} />}
+        </SpotlightCard>
+      } />
+      <div className="cols secondary-dashboard reveal-bottom">
         <div className="stack">
-          <section>
-            <div className="spread">
-              <h2>Recent jobs</h2>
-              <Link className="link" to="/reports">
-                View history <ArrowRight />
-              </Link>
-            </div>
-            <State q={jobs} />
-            {jobs.data && <JobRows items={items.slice(0, 4)} />}
-          </section>
           <section>
             <div className="spread">
               <h2>Reports</h2>
@@ -255,7 +274,7 @@ function Overview() {
           </section>
         </div>
         <div className="stack">
-          <section>
+          <section className="execution-modes">
             <h2>Execution modes</h2>
             <State q={caps} />
             {caps.data?.modes?.map((m) => (
@@ -317,7 +336,7 @@ function HistoryPage() {
     </>
   )
 }
-function Preferences({ theme, toggle }: { theme: string; toggle: () => void }) {
+function Preferences({ theme, toggle, motion, toggleMotion }: { theme: string; toggle: () => void; motion: boolean; toggleMotion: () => void }) {
   const caps = useCaps(),
     health = useHealth()
   return (
@@ -326,7 +345,10 @@ function Preferences({ theme, toggle }: { theme: string; toggle: () => void }) {
       <section>
         <div className="spread">
           <h2>Appearance</h2>
-          <button onClick={toggle}>Theme · {theme}</button>
+          <div className="appearance-controls">
+            <button onClick={toggle}>Theme · {theme}</button>
+            <button onClick={toggleMotion} aria-pressed={motion}>Motion effects · {motion ? 'on' : 'off'}</button>
+          </div>
         </div>
       </section>
       <State q={caps} />

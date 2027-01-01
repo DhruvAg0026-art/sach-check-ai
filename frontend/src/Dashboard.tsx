@@ -1,5 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { FlaskConical, CheckCircle2, CircleDashed, XCircle } from 'lucide-react'
+import { ClickSpark, NumberReveal, SpotlightCard } from './Motion'
 import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import type { Info, Job, S } from './api'
@@ -13,8 +16,8 @@ export function Corrections({ counts }: { counts?: S['RepairCounts'] }) {
     <>
       {counts?.eligible ? (
         <>
-          Corrected errors · {counts.corrected_errors ?? 'N/A'} across {counts.eligible} eligible direct
-          repairs · Introduced errors · {counts.introduced_errors ?? 'N/A'}
+          Corrected errors · {counts.corrected_errors ?? 'N/A'} across {counts.eligible} eligible
+          direct repairs · Introduced errors · {counts.introduced_errors ?? 'N/A'}
         </>
       ) : (
         'Repair improvement · N/A'
@@ -69,80 +72,100 @@ function TargetTime({ id }: { id: string }) {
     </p>
   )
 }
-export function Dashboard({ jobs, items }: { jobs?: Job[]; items?: Info[] }) {
+export function Dashboard({
+  jobs,
+  items,
+  recent,
+}: {
+  jobs?: Job[]
+  items?: Info[]
+  recent?: ReactNode
+}) {
   const [mode, setMode] = useState<'mock' | 'live'>('mock')
   const [selection, setSelection] = useState('')
   const rows = jobs && experiments(jobs, mode)
   const benchmarks = ordered(items ?? [], jobs ?? []).filter((x) => x.operation === 'benchmark')
-  const id = benchmarks.find((x) => x.report_id === selection)?.report_id ?? benchmarks[0]?.report_id
+  const id =
+    benchmarks.find((x) => x.report_id === selection)?.report_id ?? benchmarks[0]?.report_id
   const latest = rows?.find((j) => j.report_ids?.length)?.report_ids?.[0]
   const sum = (field: 'gemini_attempts' | 'tavily_attempts') =>
     rows?.every((j) => j[field] != null) ? rows.reduce((s, j) => s + j[field]!, 0) : 'N/A'
   return (
     <>
-      <div className="session-heading spread">
-        <h2>Session experiments</h2>
-        <div className="choices">
-          {(['mock', 'live'] as const).map((m) => (
-            <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
-              {m} jobs
-            </button>
-          ))}
+      <div className="session-block reveal-metrics">
+        <div className="session-heading spread">
+          <h2>Session experiments</h2>
+          <ClickSpark className="choices">
+            {(['mock', 'live'] as const).map((m) => (
+              <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
+                {m} jobs
+              </button>
+            ))}
+          </ClickSpark>
         </div>
-      </div>
-      <div className="metrics">
-        {['Experiments', 'Completed', 'Partial', 'Failed'].map((label, i) => {
-          return (
-            <section key={label} className={'session-metric metric-' + label.toLowerCase()}>
-              <div className="spread">
-                <span>{label}</span>
-              </div>
-              <b>
-                {(i ? rows?.filter((r) => r.status === label.toLowerCase()).length : rows?.length) ??
-                  'N/A'}
-              </b>
-            </section>
-          )
-        })}
-      </div>
-      <div className="session-foot spread">
-        <p>
-          {mode === 'mock' ? 'Synthetic' : 'Live'} arena jobs · {sum('gemini_attempts')} Gemini attempts
-          · {sum('tavily_attempts')} Tavily searches · Replays excluded
-        </p>
-        {latest ? <TargetTime id={latest} /> : <p>Baseline target latency · N/A</p>}
-      </div>
-      <section className="stack benchmark-snapshot">
-        <div className="spread">
-          <h2>Benchmark snapshot</h2>
-          {id && (
-            <select
-              aria-label="Benchmark report"
-              value={id}
-              onChange={(e) => setSelection(e.target.value)}
-            >
-              {benchmarks.map((r) => (
-                <option key={r.report_id} value={r.report_id}>
-                  Stored · {short(r.report_id)}
-                </option>
-              ))}
-            </select>
-          )}
+        <div className="metrics">
+          {['Experiments', 'Completed', 'Partial', 'Failed'].map((label, i) => {
+            const Icon = [FlaskConical, CheckCircle2, CircleDashed, XCircle][i]
+            const value =
+              (i ? rows?.filter((r) => r.status === label.toLowerCase()).length : rows?.length) ??
+              'N/A'
+            return (
+              <SpotlightCard key={label} className={'session-metric metric-' + label.toLowerCase()}>
+                <div className="spread">
+                  <span>{label}</span>
+                  <Icon aria-hidden="true" />
+                </div>
+                <b>
+                  <NumberReveal value={value} />
+                </b>
+              </SpotlightCard>
+            )
+          })}
         </div>
-        {id ? (
-          <Snapshot id={id} />
-        ) : (
+        <div className="session-foot spread">
           <p>
-            Eligibility, accuracy, attack success and repair improvement · N/A.{' '}
-            <Link to="/benchmark" className="link">
-              Evaluate stored reports <ArrowRight />
-            </Link>
+            {mode === 'mock' ? 'Synthetic' : 'Live'} arena jobs · {sum('gemini_attempts')} Gemini
+            attempts · {sum('tavily_attempts')} Tavily searches · Replays excluded
           </p>
-        )}
-        <small>
-          One offline benchmark, independent of the session filter. Rates show numerator / denominator.
-        </small>
-      </section>
+          {latest ? <TargetTime id={latest} /> : <p>Baseline target latency · N/A</p>}
+        </div>
+      </div>
+      <div className="overview-insights reveal-bottom">
+        {recent}
+        <SpotlightCard className="stack benchmark-snapshot">
+          <div className="spread">
+            <h2>Benchmark snapshot</h2>
+            {id && (
+              <select
+                aria-label="Benchmark report"
+                value={id}
+                onChange={(e) => setSelection(e.target.value)}
+              >
+                {benchmarks.map((r) => (
+                  <option key={r.report_id} value={r.report_id}>
+                    Stored · {short(r.report_id)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          {id ? (
+            <Snapshot id={id} />
+          ) : (
+            <div className="benchmark-empty">
+              <strong>No benchmark report</strong>
+              <p>Eligibility, accuracy, attack success and repair improvement · N/A.</p>
+              <Link to="/benchmark?stored=1" className="link">
+                Evaluate stored reports <ArrowRight />
+              </Link>
+            </div>
+          )}
+          <small>
+            One offline benchmark, independent of the session filter. Rates show numerator /
+            denominator.
+          </small>
+        </SpotlightCard>
+      </div>
     </>
   )
 }
@@ -240,8 +263,8 @@ export function ReportBrowser({ items, jobs }: { items: Info[]; jobs: Job[] }) {
       </div>
       {origin && <State q={metadata} />}
       <p>
-        {rows.length} {rows.length === 1 ? 'report' : 'reports'} · Latest matching job shown. Undated
-        reports appear last and have no session provenance.
+        {rows.length} {rows.length === 1 ? 'report' : 'reports'} · Latest matching job shown.
+        Undated reports appear last and have no session provenance.
       </p>
       {rows.map(({ item: r, job }) => (
         <Link className="listrow" key={r.report_id} to={'/reports/' + r.report_id}>
