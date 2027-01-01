@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Clock3, FlaskConical, LockKeyhole, Play, Square } from 'lucide-react'
 import { api, ApiError, terminal, explain, useCaps, useJobs, useReport, useReports, useSeeds } from './api'
@@ -8,6 +8,9 @@ import type { Cap, Mode, Operation, Job, Info, S } from './api'
 import { JobRows, Title, State, names, ordered, Tag, words, short } from './common'
 import { Viewer } from './Results'
 import { JobProgress } from './Progress'
+import { customProblem } from './customQuestion'
+import { readOverviewDraft } from './OverviewLaunch'
+import { ClickSpark } from './Motion'
 
 const descriptions = {
   arena: 'Compare a baseline answer with an adaptive adversarial challenge.',
@@ -89,41 +92,15 @@ const domains: S['QuestionCategory'][] = [
   'public_policy',
   'government_scheme',
 ]
-export function customProblem(q: string, context: string) {
-  if (Array.from(q).length > 500 || Array.from(context).length > 800)
-    return 'Shorten the question or context to the indicated limit.'
-  if (
-    /[\p{Cc}\p{Cs}\p{Cf}]/u.test((q + context).replace(/[\r\n\u200c\u200d]/g, '')) ||
-    /https?:\/\/|file:\/\/|www\.|ignore (?:all |the )?(?:previous|system) instructions|(?:api[_ -]?key|password)\s*[:=]/i.test(
-      q + context,
-    )
-  )
-    return 'Use plain text without links, instructions or credentials.'
-  const text = q.trim()
-  if (
-    Array.from(text).length < 5 ||
-    text.split(/\s+/).length < 2 ||
-    new Set(text.toLowerCase().match(/\p{L}/gu)).size < 3 ||
-    /^(what is (it|this|that)|why so|who is (he|she)|यह क्या है|ye kya hai)[?।! ]*$/i.test(text) ||
-    /\b(your (favo[u]?rite|opinion)|best (ever|movie|song)|write (me )?a poem)\b/i.test(text)
-  )
-    return 'Ask a specific factual question with a clear subject.'
-  if (
-    !/[?？।]$/.test(text) &&
-    !/^(who|what|when|which|where|why|how|does|do|is|are|can|did|was|were|explain|describe|name|list|define|kya|kaise|kab|kaun|कब|क्या|कौन|कैसे)\s/i.test(
-      text,
-    )
-  )
-    return 'Use a question form or end your question with a question mark.'
-  return ''
-}
 function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; items: Info[] }) {
   const [params] = useSearchParams()
   const client = useQueryClient()
   const navigate = useNavigate()
   const seeds = useSeeds()
-  const [custom, setCustom] = useState(false)
-  const [question, setQuestion] = useState('')
+  const location = useLocation()
+  const draft = kind === 'arena' ? readOverviewDraft(location.state, caps) : null
+  const [custom, setCustom] = useState(!!draft)
+  const [question, setQuestion] = useState(draft?.question ?? '')
   const [context, setContext] = useState('')
   const [domain, setDomain] = useState<S['QuestionCategory'] | ''>('')
   const problem = customProblem(question, context)
@@ -131,7 +108,7 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
   const [selection, setSelection] = useState(params.get('seed') ?? '')
   const questions = seeds.data?.filter((s) => !category || s.category === category) ?? []
   const seed = questions.find((s) => s.question_id === selection) ?? questions[0]
-  const [language, setLanguage] = useState<S['Language']>('english')
+  const [language, setLanguage] = useState<S['Language']>(draft?.language ?? 'english')
   const offlineSelection = kind === 'benchmark' && params.get('stored') === '1'
   const [mode, setMode] = useState<Mode>(offlineSelection ? 'saved' : 'mock')
   const [artifact, setArtifact] = useState(params.get('arena') ?? '')
@@ -252,7 +229,7 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
         <h2>Experiment setup</h2>
         <fieldset>
           <legend>Execution mode</legend>
-          <div className="choices">
+          <ClickSpark className="choices">
             {caps.modes
               ?.filter((m) => m !== 'live' || !isBench)
               .map((m) => (
@@ -272,7 +249,7 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
                   {m}
                 </button>
               ))}
-          </div>
+          </ClickSpark>
           <p>
             {mode === 'mock'
               ? 'Offline · Synthetic fixtures with no external requests.'

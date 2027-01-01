@@ -43,11 +43,11 @@ export function JobProgress({ job, unavailable = false }: { job: Job; unavailabl
             </li>
           ))}
           {current && (
-            <li className="stage-current" aria-current="step">
+            <li className={'stage-current' + (!unavailable && job.status !== 'cancelling' ? ' stage-live' : '')} aria-current="step">
               <StatusMark state={unavailable || job.status === "cancelling" ? "paused" : "running"} />
               <div>
                 <strong>{stageName(current)}</strong>
-                <small>{unavailable ? 'Last reported stage' : job.status === 'cancelling' ? 'Stopping' : 'In progress'}</small>
+                <small className={!unavailable && job.status !== 'cancelling' ? 'shiny-text' : undefined}>{unavailable ? 'Last reported stage' : job.status === 'cancelling' ? 'Stopping' : 'In progress'}</small>
               </div>
             </li>
           )}

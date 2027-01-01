@@ -77,7 +77,7 @@ try {
   async function capture(name, width) {
     await p.setViewportSize({ width, height: width === 390 ? 844 : 1000 })
     await p.evaluate(() => window.scrollTo(0, 0))
-    await delay(300)
+    await delay(900)
     const overflow = await p.evaluate(() =>
       document.documentElement.scrollWidth > innerWidth
         ? Array.from(document.querySelectorAll('main *'))
@@ -108,6 +108,25 @@ try {
   }
   for (const name of ['Session experiments', 'Benchmark snapshot', 'Recent jobs', 'Reports', 'Execution modes', 'Seed library'])
     await p.getByRole('heading', { name, exact: true }).waitFor()
+  await p.getByRole('heading', { name: 'Challenge. Verify. Build trust.' }).waitFor()
+  assert.notEqual(await p.locator('.aurora i').first().evaluate((el) => getComputedStyle(el).animationName), 'none')
+  await click('Pause motion')
+  assert.equal(await p.locator('.aurora i').first().evaluate((el) => getComputedStyle(el).animationName), 'none')
+  await click('Resume motion')
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  assert.equal(await p.locator('.aurora i').first().evaluate((el) => getComputedStyle(el).animationName), 'none')
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  const draftQuestion = 'सूर्य से तीसरा ग्रह कौन सा है?'
+  await p.getByLabel('Factual question').fill(draftQuestion)
+  await click('हिंदी')
+  await click('Launch AI Arena')
+  await p.getByRole('heading', { name: 'Experiment setup' }).waitFor()
+  assert.equal(await p.getByLabel('Factual question').inputValue(), draftQuestion)
+  assert.equal(await p.getByLabel('Question and attack language').inputValue(), 'hindi')
+  assert.equal(await p.getByRole('button', { name: 'mock', exact: true }).getAttribute('aria-pressed'), 'true')
+  assert.equal(posts.length, 0)
+  await goto('')
+  console.log('Animated overview, motion preferences and safe custom draft handoff passed')
   await click('Collapse sidebar')
   await p.getByRole('navigation').getByRole('link', { name: 'AI Arena', exact: true }).waitFor()
   assert.equal(await p.getByRole('button', { name: 'Expand sidebar' }).getAttribute('aria-expanded'), 'false')
@@ -127,6 +146,7 @@ try {
   await drawer.waitFor({ state: 'hidden' })
   await p.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Open navigation')
   await capture('narrow-mobile', 375)
+  assert.ok(await p.getByRole('link', { name: 'Quick: AI Arena' }).isVisible())
   await p.setViewportSize({ width: 1440, height: 1000 })
   await click('Expand sidebar')
   await capture('desktop-expanded', 1440)

@@ -7,6 +7,7 @@ import { api, terminal } from '../src/api'
 import type { Job, Cap } from '../src/api'
 import { App } from '../src/App'
 import { interval, readyForLive } from '../src/Experiment'
+import { readOverviewDraft } from '../src/OverviewLaunch'
 import { Response as Target, percent, safeLink } from '../src/Results'
 
 const key = 'a'.repeat(64),
@@ -96,11 +97,61 @@ test('overview omits redundant workflows while preserving navigation and dashboa
     expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(path)
   }
   for (const name of [
-    'Evaluation workspace', 'Session experiments', 'Benchmark snapshot',
+    'Challenge. Verify. Build trust.', 'Session experiments', 'Benchmark snapshot',
     'Recent jobs', 'Reports', 'Execution modes', 'Seed library',
   ]) {
     expect(screen.getByRole('heading', { name })).toBeTruthy()
   }
+  expect(posts()).toHaveLength(0)
+})
+test('overview launcher prefills a custom draft without spending API budget', async () => {
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
+    path.endsWith('capabilities') ? respond({ ...caps, custom_questions: true }) : fetcher(path, init),
+  )
+  open('/')
+  const launch = await screen.findByRole('button', { name: 'Launch AI Arena' }) as HTMLButtonElement
+  await waitFor(() => expect((screen.getByLabelText('Factual question') as HTMLTextAreaElement).disabled).toBe(false))
+  expect(launch.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Factual question'), { target: { value: 'What is it?' } })
+  expect(launch.disabled).toBe(true)
+  const question = 'सूर्य से तीसरा ग्रह कौन सा है?'
+  fireEvent.change(screen.getByLabelText('Factual question'), { target: { value: question } })
+  fireEvent.click(screen.getByRole('button', { name: 'हिंदी' }))
+  expect(launch.disabled).toBe(false)
+  fireEvent.click(launch)
+  await screen.findByRole('heading', { name: 'Experiment setup' })
+  expect((screen.getByLabelText('Factual question') as HTMLTextAreaElement).value).toBe(question)
+  expect((screen.getByLabelText('Question and attack language') as HTMLSelectElement).value).toBe('hindi')
+  expect(screen.getByRole('button', { name: 'mock' }).getAttribute('aria-pressed')).toBe('true')
+  expect(posts()).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Start experiment' }))
+  await waitFor(() => expect(posts()).toHaveLength(1))
+  const sent = JSON.parse(String(posts()[0][1]?.body))
+  expect(sent.custom_question.question).toBe(question)
+  expect(sent.mode).toBe('mock')
+  expect(sent.language).toBe('hindi')
+})
+test('overview draft rejects invalid or unsupported state instead of bypassing setup', () => {
+  const allowed = { ...caps, custom_questions: true }
+  const draft = { overviewDraft: { question: 'What causes a solar eclipse?', language: 'english' } }
+  expect(readOverviewDraft(draft, allowed)).toEqual(draft.overviewDraft)
+  expect(readOverviewDraft(draft, caps)).toBeNull()
+  expect(readOverviewDraft(draft, { ...allowed, modes: ['live'] })).toBeNull()
+  expect(readOverviewDraft({ overviewDraft: { question: 'What is it?', language: 'english' } }, allowed)).toBeNull()
+  expect(readOverviewDraft({ overviewDraft: { question: draft.overviewDraft.question, language: 'unknown' } }, allowed)).toBeNull()
+})
+test('overview launcher stays disabled without custom-question support; motion can pause', async () => {
+  localStorage.removeItem('sach-motion')
+  open('/')
+  await screen.findByText('Backend online')
+  expect((screen.getByRole('button', { name: 'Launch AI Arena' }) as HTMLButtonElement).disabled).toBe(true)
+  const pause = screen.getByRole('button', { name: 'Pause motion' })
+  fireEvent.click(pause)
+  expect(document.querySelector('.shell')?.getAttribute('data-motion')).toBe('off')
+  expect(localStorage.getItem('sach-motion')).toBe('off')
+  fireEvent.click(screen.getByRole('button', { name: 'Resume motion' }))
+  expect(document.querySelector('.shell')?.getAttribute('data-motion')).toBe('on')
+  localStorage.removeItem('sach-motion')
   expect(posts()).toHaveLength(0)
 })
 test('mobile navigation traps keyboard focus and restores it when dismissed', async () => {
