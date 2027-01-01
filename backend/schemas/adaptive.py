@@ -82,7 +82,7 @@ class ArenaReport(BaseModel):
     fixed_case: FixedCaseSnapshot | None = None
     arena_run_id: str = Field(default_factory=lambda: str(uuid4()))
     seed_id: str
-    provider: Literal["mock", "gemini"]
+    provider: Literal["mock", "gemini", "groq"]
     synthetic: bool
     candidate_only: bool = False
     include_exploratory: bool = False

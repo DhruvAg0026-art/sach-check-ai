@@ -4,7 +4,7 @@ from time import monotonic
 from api.reports import Problem
 from core.adaptive_config import Ledger, Limits, Usage
 from core.api_config import ROOT
-from core.config import Settings
+from core.config import Settings, live_provider
 from core.repair_config import RepairSettings
 from core.search_config import SearchSettings
 from core.target_config import TargetSettings
@@ -75,20 +75,21 @@ class Operations:
                 return bool(factory())
             except (ValueError, TypeError):
                 return False
-        gemini = configured(lambda: Settings.from_env(environ=env))
-        target = configured(lambda: TargetSettings.from_env(environ=env, provider_override="gemini"))
-        verifier = configured(lambda: VerificationSettings.from_env(environ=env, provider_override="gemini"))
+        family = live_provider(env)
+        llm = configured(lambda: Settings.from_env(environ=env))
+        target = configured(lambda: TargetSettings.from_env(environ=env, provider_override=family))
+        verifier = configured(lambda: VerificationSettings.from_env(environ=env, provider_override=family))
         search = configured(lambda: SearchSettings.from_env(environ=env, provider_override="tavily"))
-        repair = configured(lambda: RepairSettings.from_env("gemini", env).model)
+        repair = configured(lambda: RepairSettings.from_env(family, env).model)
         enabled = self.config.enable_live and self.config.max_gemini_attempts > 0
-        return Capabilities(limits=self.config, providers_configured=dict(
-            gemini=bool(env.get("GEMINI_API_KEY")), tavily=search, target=target, verifier=verifier,
-            repair=repair and bool(env.get("REPAIR_GEMINI_API_KEY") or env.get("GEMINI_API_KEY"))),
-            direct_repair_ready=enabled and gemini and verifier and repair,
-            assisted_retest_ready=enabled and gemini and verifier and target,
-            live_ready=dict(arena=enabled and gemini and target and verifier and search
+        return Capabilities(limits=self.config, live_llm_provider=family, providers_configured=dict(
+            gemini=bool(env.get("GEMINI_API_KEY")), groq=bool(env.get("GROQ_API_KEY")), tavily=search, target=target, verifier=verifier,
+            repair=repair and bool(env.get("REPAIR_" + family.upper() + "_API_KEY") or env.get(family.upper() + "_API_KEY"))),
+            direct_repair_ready=enabled and llm and verifier and repair,
+            assisted_retest_ready=enabled and llm and verifier and target,
+            live_ready=dict(arena=enabled and llm and target and verifier and search
                             and self.config.max_search_attempts > 0,
-                            verification=enabled and verifier, repair=enabled and gemini and verifier and repair,
+                            verification=enabled and verifier, repair=enabled and llm and verifier and repair,
                             benchmark=False))
 
     def submit(self, kind, req):
@@ -157,7 +158,7 @@ class Operations:
                 limits.max_rounds = req.max_rounds
                 limits.max_claims_per_response = req.max_claims_per_response
                 report = ArenaReport(seed_id=seed.question_id, custom_question=custom,
-                                     provider="mock" if mock else "gemini",
+                                     provider="mock" if mock else live_provider(self.reports.env),
                                      synthetic=mock, language=req.language or seed.language,
                                      limits=limits, include_exploratory=True)
                 def checkpoint(data, output):
@@ -168,7 +169,7 @@ class Operations:
                 return failure(arena.run())
             task.stage("load_inputs")
             source = self.reports.get(req.arena_report_id, "arena")[1]
-            if source.synthetic != mock or source.provider != ("mock" if mock else "gemini"):
+            if source.synthetic != mock or source.provider != ("mock" if mock else live_provider(self.reports.env)):
                 raise Problem(422, "mode_mismatch")
             traces = [source.baseline, *(r.trace for r in source.rounds)]
             trace = source.baseline if not req.execution_id else next(
@@ -196,7 +197,7 @@ class Operations:
                                 retrieval=EvidenceRetrievalReportInput.model_validate(trace.retrieval.model_dump(mode="json")),
                                 assessment=trace.assessment, verification=trace.verification,
                                 arena_run_id=source.arena_run_id, synthetic=mock)
-                settings = RepairSettings() if mock else RepairSettings.from_env("gemini")
+                settings = RepairSettings() if mock else RepairSettings.from_env(live_provider(self.reports.env))
                 settings.max_attempts = 1
                 report = run_repair(inputs, settings, limits, path, ledger=ledger, mode=req.repair_mode,
                                     include_exploratory=True, writer=self.reports.write)

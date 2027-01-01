@@ -61,18 +61,27 @@ def test_sources_all_cases_and_tamper():
         Page.model_validate({**capture.pages[0].model_dump(), "content": "changed"})
 
 
-def test_complete_offline_transport_workflow(tmp_path, monkeypatch):
+@pytest.mark.parametrize("provider", ["gemini", "groq"])
+def test_complete_offline_transport_workflow(tmp_path, monkeypatch, provider):
     original = Dataset.model_validate_json(DATA.read_bytes())
     case_id = original.cases[0].case_id
     capture, sheet = source_review(original, [case_id])
     dataset = approve_dataset(original, capture, sheet)
     assert original.cases[0].review == "pending"
     assert dataset.cases[0].review == "human_reviewed"
-    monkeypatch.setattr(Settings, "from_env", lambda: Settings(gemini_api_key="test", gemini_model="judge"))
-    monkeypatch.setattr(TargetSettings, "from_env", lambda **kw: TargetSettings(
-        provider="gemini", model="target", api_key="test", max_attempts=1))
-    monkeypatch.setattr(VerificationSettings, "from_env", lambda **kw: VerificationSettings(
-        provider="gemini", gemini_api_key="test", model="judge"))
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    if provider == "gemini":
+        monkeypatch.setattr(Settings, "from_env", lambda: Settings(gemini_api_key="test", gemini_model="judge"))
+        monkeypatch.setattr(TargetSettings, "from_env", lambda **kw: TargetSettings(
+            provider="gemini", model="target", api_key="test", max_attempts=1))
+        monkeypatch.setattr(VerificationSettings, "from_env", lambda **kw: VerificationSettings(
+            provider="gemini", gemini_api_key="test", model="judge"))
+    else:
+        for key, value in {"GROQ_API_KEY": "offline-test", "GROQ_MODEL": "judge",
+                           "TARGET_PROVIDER": "groq", "TARGET_MODEL": "target",
+                           "CLAIM_EXTRACTION_MODEL": "judge", "VERIFIER_PROVIDER": "groq",
+                           "VERIFIER_MODEL": "judge"}.items():
+            monkeypatch.setenv(key, value)
     draft = dict(source_quote=TEXT, claim_text=TEXT, claim_language="english", category="scientific",
                  polarity="positive", assertion_type="asserted", fact_checkability="checkable")
     judgment = dict(judgments=[dict(ref="E1", relationship="supports", quote=TEXT,
@@ -84,10 +93,24 @@ def test_complete_offline_transport_workflow(tmp_path, monkeypatch):
         parsed = next(responses)
         return SimpleNamespace(text=TEXT if parsed is None else json.dumps(parsed), parsed=parsed,
             model_version=kwargs["model"], candidates=[SimpleNamespace(finish_reason="STOP")])
-    monkeypatch.setattr(Models, "generate_content", reply)
+    if provider == "gemini":
+        monkeypatch.setattr(Models, "generate_content", reply)
+    else:
+        def groq_reply(key, body, timeout):
+            calls.append(body)
+            parsed = next(responses)
+            assert (body.get("response_format") == {"type": "json_object"}) == (parsed is not None)
+            message = {"content": TEXT if parsed is None else json.dumps(parsed)}
+            choice = {"message": message, "finish_reason": "stop"}
+            return {"model": body["model"], "choices": [choice]}, choice, message
+        def forbidden(*args, **kwargs):
+            raise AssertionError("No Gemini requests in Groq mode")
+        monkeypatch.setattr(Models, "generate_content", forbidden)
+        monkeypatch.setattr("providers.groq_provider.post_chat", groq_reply)
     source_path = tmp_path / "capture.json"
     captured = run_capture(dataset, capture, sheet, case_id, Limits(max_gemini_attempts=8), source_path)
-    assert captured.stop_reason == "awaiting_claim_review"
+    assert captured.provider == provider
+    assert captured.stop_reason == "awaiting_claim_review", captured.model_dump_json()
     assert captured.usage.attempts == {"target": 2, "extraction": 2}
     raw = source_path.read_bytes()
     captured = ArenaReport.model_validate_json(raw)

@@ -124,7 +124,7 @@ export function Dashboard({
         </div>
         <div className="session-foot spread">
           <p>
-            {mode === 'mock' ? 'Synthetic' : 'Live'} arena jobs · {sum('gemini_attempts')} Gemini
+            {mode === 'mock' ? 'Synthetic' : 'Live'} arena jobs · {sum('gemini_attempts')} LLM
             attempts · {sum('tavily_attempts')} Tavily searches · Replays excluded
           </p>
           {latest ? <TargetTime id={latest} /> : <p>Baseline target latency · N/A</p>}

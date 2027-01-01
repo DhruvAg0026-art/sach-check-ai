@@ -47,7 +47,7 @@ def main(argv=None):
     for name in ("arena", "target", "claims", "evidence", "assessment", "verification"):
         parser.add_argument("--" + name + "-file", type=Path)
     parser.add_argument("--execution-id", required=True)
-    parser.add_argument("--provider", choices=["mock", "gemini"])
+    parser.add_argument("--provider", choices=["mock", "gemini", "groq"])
     parser.add_argument("--mode", choices=["A", "B"], default="A", help="A: repair and evaluate. B: assisted target retest.")
     parser.add_argument("--include-exploratory", action="store_true")
     parser.add_argument("--max-gemini-attempts", type=int, default=0)

@@ -4,7 +4,7 @@ import os
 from typing import Protocol
 
 from core.config import Settings
-from core.llm_client import LLMClient
+from core.llm_client import LLMClient, create_structured_client
 from core.adaptive_config import StopArena
 from schemas.repair import Draft, ModelDraft
 
@@ -117,13 +117,18 @@ class GeminiRepairProvider:
         s = report.settings
         report.requested_model_id = s.model
         budget = ledger.requests("repair", s.max_attempts)
-        key = os.getenv("REPAIR_GEMINI_API_KEY", "").strip() or os.getenv("GEMINI_API_KEY", "").strip()
+        key_name = "GROQ_API_KEY" if s.provider == "groq" else "GEMINI_API_KEY"
+        key = os.getenv("REPAIR_" + key_name, "").strip() or os.getenv(key_name, "").strip()
         if not key or not s.model:
             raise ValueError("Explicit repair model and credentials required")
-        config = Settings(gemini_api_key=key, gemini_model=s.model, gemini_fallback_model=None,
+        config = Settings(gemini_api_key=key if s.provider == "gemini" else "",
+                          gemini_model=s.model if s.provider == "gemini" else "", gemini_fallback_model=None,
+                          provider=s.provider, groq_api_key=key if s.provider == "groq" else "",
+                          groq_model=s.model if s.provider == "groq" else "",
                           request_timeout_seconds=ledger.timeout(s.timeout_seconds),
                           total_timeout_seconds=ledger.timeout(s.total_timeout_seconds))
-        client = _RepairClient(config, max_total_attempts=budget.max_attempts,
+        factory = create_structured_client if s.provider == "groq" else _RepairClient
+        client = factory(config, max_total_attempts=budget.max_attempts,
                            max_primary_attempts=budget.max_attempts, attempt_budget=budget,
                            base_delay_seconds=0, max_delay_seconds=0)
         refs, request = payload(report, expected)

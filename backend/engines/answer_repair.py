@@ -94,7 +94,7 @@ def run_repair(data, settings, limits, output, *, mode="A", include_exploratory=
                 report.generation_latency_seconds = time.monotonic() - started
             report.validation_issues = validate(report.draft, expected, decisions)
             report.local_checks_passed = not report.validation_issues
-            if report.validation_issues and settings.provider == "gemini":
+            if report.validation_issues and settings.provider != "mock":
                 report.validation = "rejected"
                 raise StopArena("repair_validation_failed")
         persist()

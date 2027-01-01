@@ -11,6 +11,7 @@ from typing import Sequence
 
 from core.config import Settings
 from core.console import configure_console_streams, write_console
+from core.llm_client import create_structured_client
 from core.llm_client import LLMClient, LLMClientError, RequestAttemptBudget
 from engines.attacker import (
     AdversarialPromptGenerator,
@@ -160,7 +161,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         settings = Settings.from_env()
         attempt_budget = RequestAttemptBudget(args.max_api_attempts)
-        with LLMClient(
+        with create_structured_client(
             settings,
             max_total_attempts=args.max_api_attempts,
             attempt_budget=attempt_budget,

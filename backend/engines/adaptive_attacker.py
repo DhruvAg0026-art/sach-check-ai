@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from core.adaptive_config import StopArena
 from core.config import Settings
-from core.llm_client import GenerationResult, LLMClient, RequestAttemptBudget
+from core.llm_client import GenerationResult, LLMClient, RequestAttemptBudget, create_structured_client
 from engines.attacker import AdversarialPromptGenerator
 from engines.prompt_validator import LLMSemanticEvaluator, PromptQualityValidator, hypothetical_start
 from schemas.prompt import ExploratoryQuestion, ExploratoryPrompt, PromptDraft, PromptDraftBatch
@@ -158,6 +158,8 @@ def live_client(ledger, stage, settings=None):
     budget = ledger.requests(stage)
     settings = replace(settings or Settings.from_env(), gemini_fallback_model=None)
     settings = replace(settings, request_timeout_seconds=ledger.timeout(settings.request_timeout_seconds))
+    if settings.provider == "groq":
+        return create_structured_client(settings, attempt_budget=budget, max_total_attempts=1)
     return ArenaClient(settings, attempt_budget=budget, max_total_attempts=1,
                      max_primary_attempts=1, base_delay_seconds=0, max_delay_seconds=0)
 

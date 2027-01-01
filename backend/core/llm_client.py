@@ -145,6 +145,8 @@ class LLMClient:
         random_uniform: Callable[[float, float], float] = random.uniform,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        if settings.provider != "gemini":
+            raise ValueError("Use the configured structured-client factory for non-Gemini providers.")
         if max_total_attempts < 1:
             raise ValueError("max_total_attempts must be at least one.")
         if max_primary_attempts < 1:
@@ -604,3 +606,10 @@ class LLMClient:
         traceback: TracebackType | None,
     ) -> None:
         self.close()
+
+
+def create_structured_client(settings, **kwargs):
+    if settings.provider == "groq":
+        from providers.groq_provider import GroqStructuredClient
+        return GroqStructuredClient(settings, **kwargs)
+    return LLMClient(settings, **kwargs)

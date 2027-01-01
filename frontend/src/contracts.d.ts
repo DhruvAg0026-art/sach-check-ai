@@ -387,7 +387,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "mock" | "gemini";
+            provider: "mock" | "gemini" | "groq";
             /** Synthetic */
             synthetic: boolean;
             /**
@@ -660,6 +660,12 @@ export interface components {
              * @default 16384
              */
             max_request_bytes?: number;
+            /**
+             * Live Llm Provider
+             * @default gemini
+             * @enum {string}
+             */
+            live_llm_provider?: "gemini" | "groq";
             /** Providers Configured */
             providers_configured: {
                 [key: string]: boolean;
@@ -2449,7 +2455,7 @@ export interface components {
              * @default mock
              * @enum {string}
              */
-            provider?: "mock" | "gemini";
+            provider?: "mock" | "gemini" | "groq";
             /**
              * Model
              * @default

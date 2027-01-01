@@ -10,7 +10,8 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
-from core.config import ConfigurationError, Settings
+from core.config import ConfigurationError, Settings, live_provider
+from core.llm_client import create_structured_client
 from core.llm_client import LLMClient, RequestAttemptBudget
 from engines.claim_extractor import (
     DEFAULT_CLAIMS_DIRECTORY,
@@ -55,8 +56,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--provider",
-        choices=("gemini", "mock"),
-        default="gemini",
+        choices=("gemini", "groq", "mock"),
+        default=None,
         help="Extraction provider (default: gemini).",
     )
     parser.add_argument(
@@ -108,6 +109,9 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"{option_name} must be a positive finite number.")
     if args.experiment is None and args.execution_ids:
         parser.error("--execution-id requires --experiment.")
+    args.provider = args.provider or live_provider()
+    if args.provider != "mock" and args.provider != live_provider():
+        parser.error("Selected provider differs from LLM_PROVIDER.")
     if args.provider == "mock" and args.model:
         parser.error("--model applies only to the Gemini provider.")
 
@@ -132,13 +136,12 @@ def main(argv: list[str] | None = None) -> int:
         selected_model = (
             args.model
             or os.environ.get("CLAIM_EXTRACTION_MODEL", "").strip()
-            or settings.gemini_model
+            or settings.model_id
         )
         if not selected_model:
             parser.error("Configure GEMINI_MODEL or pass --model.")
         settings = replace(
-            settings,
-            gemini_model=selected_model,
+            settings.with_model(selected_model),
             gemini_fallback_model=None,
             request_timeout_seconds=(
                 args.request_timeout_seconds
@@ -151,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
                 else settings.total_timeout_seconds
             ),
         )
-        client = LLMClient(
+        client = create_structured_client(
             settings,
             max_total_attempts=args.max_api_attempts,
             max_primary_attempts=args.max_api_attempts,

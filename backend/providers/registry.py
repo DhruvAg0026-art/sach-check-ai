@@ -8,6 +8,7 @@ from core.target_config import TargetSettings
 from providers.base import TargetProvider
 from providers.gemini_provider import GeminiTargetProvider
 from providers.mock_provider import MockTargetProvider
+from providers.groq_provider import GroqTargetProvider
 
 ProviderFactory = Callable[[TargetSettings], TargetProvider]
 
@@ -23,6 +24,7 @@ def _create_mock(_settings: TargetSettings) -> TargetProvider:
 _PROVIDERS: dict[str, ProviderFactory] = {
     "gemini": _create_gemini,
     "mock": _create_mock,
+    "groq": GroqTargetProvider,
 }
 
 

@@ -10,14 +10,14 @@ increase coverage. The bundled baseline remains pending.
 
 Run from the existing backend venv. Use fresh private paths for every run.
 The only outbound calls are explicit direct page capture and the two explicitly
-authorized Gemini stages. No Tavily or adaptive generation calls are needed.
+authorized LLM stages. No Tavily or adaptive generation calls are needed.
 
 ```powershell
 cd D:\sach-check-ai\backend
 $py = ".\venv\Scripts\python.exe"
 $case = "science-earth-third-planet-english"
 
-# Fetch the curated original NASA HTTPS page. No Gemini/search calls.
+# Fetch the curated original NASA HTTPS page. No LLM/search calls.
 & $py run_reviewed_benchmark.py sources --case-id $case --confirm-fetch `
   --output generated_submission/sources-01.json `
   --worksheet generated_submission/source-decisions-01.json
@@ -53,9 +53,30 @@ remain pending). The decisions are checked against the capture and candidate
 case fingerprints. The canonical dataset and seeds are not changed, including
 for dataset-only seed IDs.
 
+### Configure Groq-only (optional)
+
+To switch every language-model role to Groq in the local ignored `backend/.env`:
+
+```powershell
+& $py configure_groq.py --list
+& $py configure_groq.py --model llama-3.3-70b-versatile # only if listed and chat/JSON capable
+```
+
+The key is read locally from the environment or entered with hidden input.
+Use an exact available chat/JSON model ID. The command updates target, attacker,
+extraction, verifier and repair model/provider settings, preserving unrelated
+settings. Account discovery makes a model-list request, not a generation call.
+Groq uses JSON object responses with local strict schema validation, no automatic
+retry or model fallback. Legacy report fields named `gemini_attempts` represent
+the configured LLM attempt ledger; the new CLI alias is `--max-llm-attempts`.
+Existing completed files can be read; a partial Gemini capture must not be
+continued with Groq. Use a fresh output and retain the failed original.
+Adaptive web-search mode may still require Tavily; the reviewed fixed workflow
+does not.
+
 ### Capture exact paired live responses
 
-After source approval, confirm available Gemini target, extraction and verifier
+After source approval, confirm available Groq or Gemini target, extraction and verifier
 model IDs in the local backend configuration. Do not expose credentials.
 The capture does only the two isolated target requests and their extraction
 requests. It reserves from the cumulative attempt ledger. The 12-attempt
@@ -68,12 +89,12 @@ implicitly retry or use another provider after observing a result.
   --dataset generated_submission/source-reviewed-dataset-01.json `
   --sources generated_submission/sources-01.json `
   --source-decisions generated_submission/source-decisions-01.json `
-  --confirm-live --max-gemini-attempts 12 --max-seconds 300 `
+  --confirm-live --max-llm-attempts 12 --max-seconds 300 `
   --output generated_arena/earth-capture-01.json
 ```
 
 Expected successful stop reason: `awaiting_claim_review`, typically four
-Gemini attempts. This is not strict eligibility. No search or verifier
+LLM attempts. This is not strict eligibility. No search or verifier
 requests have occurred. Actual counts may differ if a call fails.
 The benchmark case and source decision are frozen; a pending, custom,
 synthetic, incomplete or mismatched capture cannot be imported.
@@ -120,12 +141,12 @@ responses, execution IDs and frozen case. It issues new extraction report,
 retrieval and assessment IDs for the reviewed chain, retains the original
 capture file unchanged, and binds the source review, claim review and original
 capture SHA-256. Only the reviewed primary-page excerpt is supplied to the
-existing Gemini verifier, not arbitrary local text or snippets. The excerpt
+configured LLM verifier, not arbitrary local text or snippets. The excerpt
 is linked to full captured page hash and exact character offsets, and the
 existing source credibility, citation, conflict, model identity and
 strict scoring checks still decide eligibility. Reviewed page provenance
 and explicitly reviewed publisher/scope are not themselves factual verdicts.
-No search calls run. Active processing time and Gemini calls are cumulative
+No search calls run. Active processing time and LLM calls are cumulative
 across capture and verification (human review time is not charged).
 The user-selected new cap must cover every claim and cannot increase the
 frozen cumulative cap. On failure keep the partial output; do not rerun

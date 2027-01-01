@@ -22,13 +22,16 @@ class VerificationSettings:
     total_timeout_seconds: float = 60.0
     max_attempts_per_claim: int = 1
     max_evidence_per_claim: int = 5
+    groq_api_key: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         normalized_provider = self.provider.strip().lower()
-        if normalized_provider not in {"mock", "gemini"}:
+        if normalized_provider not in {"mock", "gemini", "groq"}:
             raise ConfigurationError(
-                "VERIFIER_PROVIDER must be mock or gemini."
+                "VERIFIER_PROVIDER must be mock, gemini or groq."
             )
+        if normalized_provider == "groq" and (not self.groq_api_key.strip() or not self.model.strip()):
+            raise ConfigurationError("Groq verification requires GROQ_API_KEY and VERIFIER_MODEL.")
         if normalized_provider == "gemini":
             if not self.gemini_api_key.strip():
                 raise ConfigurationError(
@@ -106,6 +109,7 @@ class VerificationSettings:
                 source.get("VERIFIER_GEMINI_API_KEY", "").strip()
                 or source.get("GEMINI_API_KEY", "")
             ),
+            groq_api_key=source.get("VERIFIER_GROQ_API_KEY", "").strip() or source.get("GROQ_API_KEY", "").strip(),
             request_timeout_seconds=cls._number(
                 source.get("VERIFIER_TIMEOUT_SECONDS", "30"),
                 "VERIFIER_TIMEOUT_SECONDS",

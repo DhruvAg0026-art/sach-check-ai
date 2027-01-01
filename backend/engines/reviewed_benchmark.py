@@ -9,6 +9,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.adaptive_config import Ledger, Limits, StopArena
+from core.config import live_provider
 from engines.arena_orchestrator import save
 from engines.arena_pipeline import Pipeline, fail
 from engines.benchmark_engine import exact_case_pair
@@ -244,7 +245,7 @@ def run_capture(dataset, capture, sheet, case_id, limits, output):
     refs = [EvidenceReference(url=row.page_url, source_name=SOURCES[row.page_url][1], status="verified")]
     snapshot = snapshot.model_copy(update={"seed_references": refs})
     seed = seed.model_copy(update={"evidence_refs": refs})
-    report = ArenaReport(fixed_case=snapshot, seed_id=case.seed_id, provider="gemini",
+    report = ArenaReport(fixed_case=snapshot, seed_id=case.seed_id, provider=live_provider(),
         synthetic=False, language=case.language, limits=limits,
         inputs={"review_source_capture": fingerprint(capture), "review_source_decision": fingerprint(row)})
     report.rounds.append(Round(number=1, iteration=1, previous_round=None, parent_prompt_id=None,
@@ -309,7 +310,7 @@ class ClaimWorksheet(Record):
 
 def prepare_claims(arena, arena_hash, dataset, capture, sheet):
     fixed = arena.fixed_case
-    if (arena.synthetic or arena.provider != "gemini" or not fixed or not fixed.prompt_reviewed
+    if (arena.synthetic or arena.provider not in {"gemini", "groq"} or not fixed or not fixed.prompt_reviewed
             or arena.stop_reason != "awaiting_claim_review" or len(arena.rounds) != 1):
         raise ValueError("Need original complete reviewed live capture, not mock or exploratory.")
     case, row, _ = approved_case(dataset, capture, sheet, fixed.case.case_id)
@@ -321,7 +322,7 @@ def prepare_claims(arena, arena_hash, dataset, capture, sheet):
     responses = []
     for trace in (arena.baseline, arena.rounds[0].trace):
         t, extraction = trace.target, trace.extraction
-        if (not t or t.provider != "gemini" or t.status != "success" or t.completeness != "complete"
+        if (not t or t.provider != arena.provider or t.status != "success" or t.completeness != "complete"
                 or not t.strict_model_identity_eligible or t.experimental_candidate or not t.raw_response
                 or not extraction or len(extraction.results) != 1 or trace.omitted_claims):
             raise ValueError("Complete eligible target and extraction required.")
@@ -329,7 +330,7 @@ def prepare_claims(arena, arena_hash, dataset, capture, sheet):
         if (result.status != "success" or result.source_text != t.raw_response or
                 result.source_provenance.execution_id != t.execution_id or
                 result.source_provenance.response_sha256 != digest(t.raw_response) or
-                result.extraction_model.provider != "gemini" or
+                result.extraction_model.provider != arena.provider or
                 result.extraction_model.model_identity_status != "matching" or not result.claims):
             raise ValueError("Extraction provenance invalid or missing claims.")
         if len({c.claim_id for c in result.claims}) != len(result.claims):
@@ -431,6 +432,8 @@ def verify_reviewed(arena, arena_hash, dataset, capture, sheet, decisions, outpu
     """Continue from the immutable capture with the same cumulative ledger."""
     if output.exists() or output.suffix.lower() != ".json" or not 1 <= max_new_attempts <= 20:
         raise ValueError("Use a fresh output and an explicit new verifier cap.")
+    if arena.provider != live_provider():
+        raise ValueError("Current LLM_PROVIDER differs from reviewed capture.")
     expected = prepare_claims(arena, arena_hash, dataset, capture, sheet)
     report = import_claims(arena, expected, decisions)
     _, row, page = approved_case(dataset, capture, sheet, expected.case_id)

@@ -4,6 +4,7 @@ import logging
 from time import monotonic
 
 from core.adaptive_config import Ledger, StopArena
+from core.config import live_provider
 from core.llm_client import RequestAttemptBudget
 from engines.arena_orchestrator import save
 from engines.arena_pipeline import Pipeline
@@ -60,7 +61,7 @@ class FixedPipeline(Pipeline):
             budget = self.ledger.requests("target")
             transport = replace(self.settings, request_timeout_seconds=self.ledger.timeout(
                 self.settings.request_timeout_seconds))
-            provider = create_provider("gemini", transport)
+            provider = create_provider(self.settings.provider, transport)
         engine = TargetExecutionEngine(self.settings, provider, attempt_budget=budget)
         execution = (engine.run_baseline(self.seed, experimental=exploratory)
                      if prompt is None else engine.run_fixed_adversarial(
@@ -73,6 +74,8 @@ def run_fixed(snapshot, seed, limits, provider, output):
         raise ValueError("Use a new JSON report path.")
     if limits.max_rounds != 1 or seed.question_id != snapshot.case.seed_id:
         raise ValueError("Fixed benchmark requires one frozen case.")
+    if provider != "mock" and provider != live_provider():
+        raise ValueError("Selected provider differs from LLM_PROVIDER.")
     synthetic = provider == "mock"
     experimental = synthetic or not snapshot.prompt_reviewed
     case = snapshot.case

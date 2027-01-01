@@ -130,7 +130,7 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
   const data = selected.data?.data
   const source = data && 'arena_run_id' in data ? data : null
   const matching =
-    source?.provider === (mode === 'mock' ? 'mock' : 'gemini') && source.synthetic === (mode === 'mock')
+    source?.provider === (mode === 'mock' ? 'mock' : (caps.live_llm_provider ?? 'gemini')) && source.synthetic === (mode === 'mock')
   const traces =
     source && matching
       ? [source.baseline, ...(source.rounds ?? []).map((r) => r.trace)].filter(
@@ -214,7 +214,7 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
           names[kind] +
           ' with live providers? Cumulative limits: ' +
           gemini +
-          ' Gemini attempts and ' +
+          ' LLM attempts and ' +
           search +
           ' searches. Requests may incur charges.',
       )
@@ -522,7 +522,7 @@ function Configuration({ kind, caps, items }: { kind: Operation; caps: Cap; item
             <legend>Cumulative limits</legend>
             <div className="pair">
               <label>
-                Gemini attempts
+                LLM attempts
                 <input
                   type="number"
                   required
@@ -654,7 +654,7 @@ export function JobPage() {
             </div>
             <div className="line">
               <Clock3 />
-              {job.elapsed_seconds == null ? 'N/A' : job.elapsed_seconds.toFixed(2) + ' s'} · Gemini {job.gemini_attempts ?? 'N/A'} · Tavily{' '}
+              {job.elapsed_seconds == null ? 'N/A' : job.elapsed_seconds.toFixed(2) + ' s'} · LLM {job.gemini_attempts ?? 'N/A'} · Tavily{' '}
               {job.tavily_attempts ?? 'N/A'}
             </div>
             <JobProgress job={job} unavailable={!!query.error} />

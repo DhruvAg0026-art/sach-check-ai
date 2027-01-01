@@ -3,7 +3,7 @@ import os
 from dataclasses import replace
 
 from core.adaptive_config import StopArena
-from core.config import Settings
+from core.config import Settings, live_provider
 from core.llm_client import RequestAttemptBudget
 from core.search_budget import SearchCallBudget
 from core.search_config import SearchSettings
@@ -104,7 +104,7 @@ class Pipeline:
         self.seed, self.ledger, self.synthetic = seed, ledger, synthetic
         if not verification_only:
             self.settings = (TargetSettings(provider="mock", model="synthetic-target", max_attempts=1)
-                             if synthetic else TargetSettings.from_env(provider_override="gemini", max_attempts_override=1))
+                             if synthetic else TargetSettings.from_env(provider_override=live_provider(), max_attempts_override=1))
         self.science = seed.question_id == "science-earth-third-planet"
         self.passage = ("Earth is planet number 3 from the Sun." if self.science
                         else "The synthetic reference has 3 entries.")
@@ -127,7 +127,7 @@ class Pipeline:
             # (requested model, sampling, tokens and configured timeouts) stay fixed.
             transport = replace(self.settings, request_timeout_seconds=self.ledger.timeout(
                 self.settings.request_timeout_seconds))
-            provider = create_provider("gemini", transport)
+            provider = create_provider(self.settings.provider, transport)
         engine = TargetExecutionEngine(self.settings, provider, attempt_budget=budget,
                                        attacker_model_id=prompt.model_id if prompt else None)
         if prompt:
@@ -150,8 +150,8 @@ class Pipeline:
             budget = RequestAttemptBudget(1)
         else:
             settings = Settings.from_env()
-            model = os.environ.get("CLAIM_EXTRACTION_MODEL", "").strip() or settings.gemini_model
-            client = live_client(self.ledger, "extraction", replace(settings, gemini_model=model))
+            model = os.environ.get("CLAIM_EXTRACTION_MODEL", "").strip() or settings.model_id
+            client = live_client(self.ledger, "extraction", settings.with_model(model))
             budget = client.attempt_budget
             provider = GeminiClaimExtractionProvider(client, requested_model_id=model)
         engine = ClaimExtractionEngine(provider, attempt_budget=budget, max_attempts_per_input=1)
@@ -196,7 +196,7 @@ class Pipeline:
                 )]))
             provider = MockVerificationProvider(batches)
         else:
-            settings = VerificationSettings.from_env(provider_override="gemini", max_attempts_override=1)
+            settings = VerificationSettings.from_env(provider_override=live_provider(), max_attempts_override=1)
             settings = replace(settings, request_timeout_seconds=self.ledger.timeout(settings.request_timeout_seconds))
             budget = self.ledger.requests("verification", len(claims))
             provider = create_verification_provider(settings, attempt_budget=budget)

@@ -10,6 +10,7 @@ from typing import Any, Sequence
 
 from core.config import Settings
 from core.console import configure_console_streams, write_console
+from core.llm_client import create_structured_client
 from core.llm_client import LLMClient, LLMClientError, RequestAttemptBudget
 from engines.attacker import AdversarialPromptGenerator, load_seed_questions
 from engines.prompt_validator import LLMSemanticEvaluator, PromptQualityValidator
@@ -215,7 +216,8 @@ def run(output_path: Path = DEFAULT_OUTPUT_PATH) -> int:
     budget = RequestAttemptBudget(API_ATTEMPT_LIMIT)
     run_started = time.monotonic()
     tasks: list[dict[str, Any]] = []
-    with LLMClient(
+    factory = create_structured_client if getattr(settings, "provider", "gemini") == "groq" else LLMClient
+    with factory(
         settings,
         max_total_attempts=1,
         max_primary_attempts=1,

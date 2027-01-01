@@ -30,6 +30,19 @@ def main() -> int:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2
 
+    if settings.provider == "groq":
+        from configure_groq import list_models
+        try:
+            model_ids = list_models(settings.groq_api_key)
+        except Exception:
+            print("Groq model discovery failed; check your account or network.", file=sys.stderr)
+            return 1
+        print("Groq account models:")
+        print("\n".join(model_ids))
+        print(f"Configured primary model {settings.groq_model!r}: "
+              + ("available" if settings.groq_model in model_ids else "not listed"))
+        return 0
+
     try:
         with genai.Client(
             api_key=settings.gemini_api_key,

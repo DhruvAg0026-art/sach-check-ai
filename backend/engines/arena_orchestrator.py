@@ -4,6 +4,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from core.config import live_provider
 from core.adaptive_config import Ledger, StopArena
 from engines.adaptive_attacker import candidates, choose, generate, prompt_key, unsupported_attribution
 from engines.arena_feedback import add_evidence
@@ -127,6 +128,8 @@ class Arena:
 
     def run(self):
         report = self.report
+        if not report.synthetic and report.provider != live_provider():
+            raise ValueError("Selected provider differs from LLM_PROVIDER.")
         self.persist()
         try:
             self.ledger.check()

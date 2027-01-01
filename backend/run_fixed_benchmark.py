@@ -17,7 +17,7 @@ def main(argv=None):
     p.add_argument("--dataset", type=Path, default=ROOT / "data/benchmark_cases.json")
     p.add_argument("--case-id")
     p.add_argument("--list", action="store_true", help="List case IDs without provider calls.")
-    p.add_argument("--provider", choices=("mock", "gemini"), default="mock")
+    p.add_argument("--provider", choices=("mock", "gemini", "groq"), default="mock")
     p.add_argument("--confirm-live", action="store_true",
                    help="Authorize the exact selected case and explicit cumulative budgets.")
     p.add_argument("--allow-unreviewed", action="store_true",
@@ -37,13 +37,13 @@ def main(argv=None):
         if not args.case_id:
             p.error("Specify --case-id or --list.")
         snapshot, seed = freeze_case(dataset, args.case_id, load_seed_questions())
-        if args.provider == "gemini":
+        if args.provider in ("gemini", "groq"):
             if (not args.confirm_live or args.max_gemini_attempts is None
                     or args.max_search_attempts is None or args.max_seconds is None
                     or not 1 <= args.max_gemini_attempts <= 20
                     or not 1 <= args.max_search_attempts <= 10
                     or not 0 < args.max_seconds <= 600):
-                p.error("Live capture requires explicit confirmation and bounded Gemini, search and time caps.")
+                p.error("Live capture requires explicit confirmation and bounded LLM, search and time caps.")
             if not snapshot.prompt_reviewed and not args.allow_unreviewed:
                 p.error("Case or seed references are pending. Approve independent review first or explicitly opt into exploratory capture.")
         elif args.max_gemini_attempts or args.max_search_attempts or args.confirm_live:

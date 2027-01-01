@@ -16,7 +16,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed-id")
     parser.add_argument("--language", choices=["english", "hindi", "hinglish"])
-    parser.add_argument("--provider", choices=["mock", "gemini"])
+    parser.add_argument("--provider", choices=["mock", "gemini", "groq"])
     parser.add_argument("--feedback", type=Path, action="append", default=[])
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--include-exploratory", action="store_true")
@@ -37,7 +37,7 @@ def main(argv=None):
             raw = ArenaReport.model_validate_json(args.resume.read_bytes())
             if (args.provider or "mock") != raw.provider or (args.seed_id and args.seed_id != raw.seed_id):
                 parser.error("Resume requires the same seed and explicit live provider.")
-            if raw.provider == "gemini" and (
+            if raw.provider in ("gemini", "groq") and (
                 args.full_pipeline == raw.candidate_only or args.max_gemini_attempts is None
                 or (args.full_pipeline and args.max_search_attempts is None)
             ):
@@ -54,7 +54,7 @@ def main(argv=None):
                                  limits=Limits(stage_limits=stages, **values),
                                  include_exploratory=args.include_exploratory, semantic=args.semantic,
                                  require_quality_pass=args.require_quality_pass,
-                                 candidate_only=provider == "gemini" and not args.full_pipeline)
+                                 candidate_only=provider in ("gemini", "groq") and not args.full_pipeline)
         seed = report.custom_question or next(s for s in load_seed_questions() if s.question_id == report.seed_id)
         output = args.output or ROOT / "generated_arena" / f"{report.arena_run_id}-{len(report.rounds)}.json"
         if output.exists() or output.suffix.lower() != ".json":
@@ -63,7 +63,7 @@ def main(argv=None):
             ingest(report, args.feedback)
         if report.candidate_only and not report.observations:
             parser.error("Candidate-only generation requires matching feedback.")
-        if report.provider == "gemini" and args.full_pipeline and not report.limits.max_search_attempts:
+        if report.provider in ("gemini", "groq") and args.full_pipeline and not report.limits.max_search_attempts:
             parser.error("Full live execution requires an explicit positive search budget.")
         result = Arena(seed, report, output).run()
     except (OSError, ValueError, StopIteration, TypeError):

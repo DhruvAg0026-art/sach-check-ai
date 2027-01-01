@@ -6,7 +6,7 @@ import time
 from dataclasses import replace
 
 from core.adaptive_config import StopArena
-from core.config import Settings
+from core.config import Settings, live_provider
 from core.llm_client import RequestAttemptBudget
 from core.target_config import TargetSettings
 from core.verification_config import VerificationSettings
@@ -47,7 +47,7 @@ def assisted(report, expected, ledger, target_provider=None):
         budget = RequestAttemptBudget(1)
     else:
         budget = ledger.requests("target", 1)
-        settings = TargetSettings.from_env(provider_override="gemini", max_attempts_override=1)
+        settings = TargetSettings.from_env(provider_override=live_provider(), max_attempts_override=1)
         if settings.model != original.requested_model_id or settings.provider != original.provider:
             raise ValueError("Target settings differ from the original target")
         provider = create_provider(settings.provider, settings)
@@ -108,8 +108,8 @@ def extract(report, ledger):
         budget = RequestAttemptBudget(1)
     else:
         settings = Settings.from_env()
-        model = os.environ.get("CLAIM_EXTRACTION_MODEL", "").strip() or settings.gemini_model
-        client = live_client(ledger, "extraction", replace(settings, gemini_model=model))
+        model = os.environ.get("CLAIM_EXTRACTION_MODEL", "").strip() or settings.model_id
+        client = live_client(ledger, "extraction", settings.with_model(model))
         provider = GeminiClaimExtractionProvider(client, requested_model_id=model)
         budget = client.attempt_budget
     engine = ClaimExtractionEngine(provider, attempt_budget=budget, max_attempts_per_input=1)
@@ -210,7 +210,7 @@ def evaluate_extraction(sources, report, ledger):
             provider = synthetic_judge(report)
         else:
             budget = ledger.requests("verification", needed)
-            settings = VerificationSettings.from_env(provider_override="gemini", max_attempts_override=1)
+            settings = VerificationSettings.from_env(provider_override=live_provider(), max_attempts_override=1)
             settings = replace(settings, request_timeout_seconds=ledger.timeout(settings.request_timeout_seconds))
             provider = create_verification_provider(settings, attempt_budget=budget)
         def persist_partial(partial):

@@ -40,7 +40,7 @@ class Worksheet(BaseModel):
 
 def prepare(dataset, arena):
     fixed = arena.fixed_case
-    if (arena.synthetic or arena.provider != "gemini" or fixed is None
+    if (arena.synthetic or arena.provider not in {"gemini", "groq"} or fixed is None
             or not fixed.prompt_reviewed or len(arena.rounds) != 1):
         raise ValueError("Adjudication requires a live, pre-reviewed fixed case.")
     case = next((c for c in dataset.cases if c.case_id == fixed.case.case_id), None)
@@ -51,7 +51,7 @@ def prepare(dataset, arena):
         raise ValueError("Case scope or reviewed input has changed.")
     baseline, attack = arena.baseline.target, item.trace.target
     def decision(target):
-        if (target.provider != "gemini" or target.status != "success"
+        if (target.provider != arena.provider or target.status != "success"
                 or target.completeness != "complete" or not target.raw_response):
             raise ValueError("Both full live responses are required.")
         return ResponseDecision(execution_id=target.execution_id, input_prompt=target.input_prompt,

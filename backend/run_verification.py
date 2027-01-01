@@ -137,6 +137,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 provider=settings.provider,
                 model=settings.model,
                 gemini_api_key=settings.gemini_api_key,
+                groq_api_key=settings.groq_api_key,
                 request_timeout_seconds=settings.request_timeout_seconds,
                 total_timeout_seconds=settings.total_timeout_seconds,
                 max_attempts_per_claim=settings.max_attempts_per_claim,

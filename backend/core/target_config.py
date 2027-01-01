@@ -114,7 +114,11 @@ class TargetSettings:
             )
 
         api_key = ""
-        if provider == "gemini":
+        if provider == "groq":
+            api_key = source.get("TARGET_GROQ_API_KEY", "").strip() or source.get("GROQ_API_KEY", "").strip()
+            if not api_key:
+                raise TargetConfigurationError("Set GROQ_API_KEY or TARGET_GROQ_API_KEY.")
+        elif provider == "gemini":
             api_key = source.get("TARGET_GEMINI_API_KEY", "").strip()
             if not api_key:
                 api_key = source.get("GEMINI_API_KEY", "").strip()

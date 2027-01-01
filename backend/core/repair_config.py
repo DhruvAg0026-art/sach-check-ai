@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class RepairSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, str_strip_whitespace=True)
-    provider: Literal["mock", "gemini"] = "mock"
+    provider: Literal["mock", "gemini", "groq"] = "mock"
     model: str = ""
     timeout_seconds: float = Field(default=30, gt=0)
     total_timeout_seconds: float = Field(default=60, gt=0)

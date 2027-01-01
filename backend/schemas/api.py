@@ -36,6 +36,7 @@ class Capabilities(BaseModel):
     assisted_retest_ready: bool = False
     max_rounds: int = 3
     max_request_bytes: int = 16384
+    live_llm_provider: Literal["gemini", "groq"] = "gemini"
     providers_configured: dict[str, bool]
     live_ready: dict[Operation, bool]
     limits: ApiConfig

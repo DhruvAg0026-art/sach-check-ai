@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.config import Settings
-from core.llm_client import LLMClient, RequestAttemptBudget
+from core.llm_client import LLMClient, RequestAttemptBudget, create_structured_client
 from core.verification_config import VerificationSettings
 from providers.verification_provider import (
     GeminiVerificationProvider,
@@ -22,6 +22,13 @@ def create_verification_provider(
 ) -> VerificationProvider:
     if settings.provider == "mock":
         return MockVerificationProvider()
+    if settings.provider == "groq":
+        config = Settings("", "", provider="groq", groq_api_key=settings.groq_api_key,
+                          groq_model=settings.model, request_timeout_seconds=settings.request_timeout_seconds,
+                          total_timeout_seconds=settings.total_timeout_seconds)
+        llm_client = create_structured_client(config, attempt_budget=attempt_budget,
+                                               max_total_attempts=settings.max_attempts_per_claim)
+        return GeminiVerificationProvider(llm_client, requested_model_id=settings.model)
     if settings.provider == "gemini":
         gemini_settings = Settings(
             gemini_api_key=settings.gemini_api_key,

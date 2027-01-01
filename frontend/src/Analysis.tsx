@@ -137,7 +137,7 @@ export function Performance({
       {job && (
         <p>
           {job.mode === "saved" ? "Saved job elapsed" : "Job elapsed"} ·{" "}
-          {seconds(job.elapsed_seconds)} · New Gemini attempts{" "}
+          {seconds(job.elapsed_seconds)} · New LLM attempts{" "}
           {job.gemini_attempts ?? "N/A"} · Tavily {job.tavily_attempts ?? "N/A"}
         </p>
       )}

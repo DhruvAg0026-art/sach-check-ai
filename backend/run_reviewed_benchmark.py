@@ -44,7 +44,7 @@ def main(argv=None):
             sub.add_argument("--source-decisions", required=True, type=Path)
         if step == "capture":
             sub.add_argument("--case-id", required=True)
-            sub.add_argument("--max-gemini-attempts", required=True, type=int)
+            sub.add_argument("--max-llm-attempts", "--max-gemini-attempts", dest="max_gemini_attempts", required=True, type=int)
             sub.add_argument("--max-seconds", required=True, type=float)
             sub.add_argument("--confirm-live", action="store_true")
         if step in {"claims", "verify"}:

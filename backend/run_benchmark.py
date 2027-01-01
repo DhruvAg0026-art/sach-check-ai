@@ -17,7 +17,7 @@ def main(argv=None):
     p.add_argument("--dataset", type=Path, default=ROOT / "data/benchmark_cases.json")
     p.add_argument("--arena-file", type=Path, action="append", default=[])
     p.add_argument("--repair-file", type=Path, action="append", default=[])
-    p.add_argument("--provider", choices=("saved", "gemini", "mock"), default="saved",
+    p.add_argument("--provider", choices=("saved", "gemini", "groq", "mock"), default="saved",
                    help="Require this artifact provider. 'saved' accepts mixed inputs.")
     p.add_argument("--max-cases", type=int)
     p.add_argument("--max-gemini-attempts", type=int, default=0)

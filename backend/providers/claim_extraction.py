@@ -99,6 +99,7 @@ class GeminiClaimExtractionProvider:
         requested_model_id: str,
     ) -> None:
         self._llm_client = llm_client
+        self.name = getattr(llm_client, "provider_name", "gemini")
         self.requested_model_id = requested_model_id
 
     def extract(
