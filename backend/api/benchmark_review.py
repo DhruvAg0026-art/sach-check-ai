@@ -572,7 +572,14 @@ class BenchmarkReviewStore:
     def _review_path(self, case_id: str, arena: ArenaReport, kind: str) -> Path:
         safe = re.sub(r"[^a-zA-Z0-9_-]", "-", case_id)
         prefix = "answers" if kind == "answer" else "claim-decisions"
-        return self._directory("generated_submission") / f"{prefix}-{arena.provider}-{safe}-{arena.arena_run_id}.json"
+        folder = self._directory("generated_submission")
+        model = Worksheet if kind == "answer" else ClaimWorksheet
+        matched = None
+        for path in sorted(folder.glob(f"{prefix}*.json")):
+            record, _ = self._read(path, model)
+            if record and record.case_id == case_id and record.arena_run_id == arena.arena_run_id:
+                matched = path
+        return matched or folder / f"{prefix}-{arena.provider}-{safe}-{arena.arena_run_id}.json"
 
     def _persist(self, path: Path, payload: BaseModel, expected_sha: str | None):
         folder = self._directory("generated_submission")
@@ -995,7 +1002,8 @@ class BenchmarkReviewStore:
                       case.capture.provider if case.capture else None,
                       target.actual_model_id if target else None,
                       (target.model_configuration.model_dump(mode="json")
-                       if target and target.model_configuration else None),
+                       if target and hasattr(target.model_configuration, "model_dump")
+                       else target.model_configuration if target and target.model_configuration else None),
                       case.capture.capture_sha256 if case.capture else None]
             writer.writerow([self._csv_safe(value) for value in values])
         return output.getvalue()
